@@ -10,8 +10,7 @@ from wireless_keyboard import WirelessKeyboard
 # Hardware
 keyboard = WirelessKeyboard(
     name='Wellington-XRP-01',
-    timeout_ms=300,
-    activity_led=False  # This loop owns the RGB diagnostic LED.
+    timeout_ms=300
 )
 
 board = Board.get_default_board()
@@ -32,12 +31,6 @@ SERVO_STEP = 3
 last_message_count = keyboard.messages_received
 last_message_time = time.ticks_ms()
 MESSAGE_TIMEOUT = 250
-
-HEARTBEAT_INTERVAL = 1000
-SERVO_REPORT_INTERVAL = 200
-last_heartbeat = None
-last_servo_report = None
-reported_angle = None
 
 last_color = None
 
@@ -147,26 +140,9 @@ try:
 
         set_led(color)
 
-        # A fresh command stream gets a heartbeat and the current setpoint.
-        # Coalesce servo updates while a key is held and report the final angle.
-        if not connected:
-            last_heartbeat = None
-            last_servo_report = None
-            reported_angle = None
-        elif (last_heartbeat is None
-              or time.ticks_diff(now, last_heartbeat) >= HEARTBEAT_INTERVAL):
-            if keyboard.send_telemetry('Heartbeat | Servo 1: {} deg'.format(servo_angle)):
-                last_heartbeat = now
-                last_servo_report = now
-                reported_angle = servo_angle
-        elif (servo_angle != reported_angle
-              and time.ticks_diff(now, last_servo_report) >= SERVO_REPORT_INTERVAL):
-            if keyboard.send_telemetry('Servo 1: {} deg'.format(servo_angle)):
-                last_servo_report = now
-                reported_angle = servo_angle
-
         time.sleep_ms(20)
 
 finally:
     drive.set_effort(0, 0)
     board.set_rgb_led(0, 0, 0)
+
