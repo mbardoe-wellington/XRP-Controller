@@ -8,6 +8,7 @@ from tkinter.scrolledtext import ScrolledText
 
 from xrp_ble import run_connection, scan_robots
 from xrp_channels import ChannelTable
+from xrp_tuning import TuningPanel
 from xrp_plot import LiveTelemetryPlot
 from xrp_telemetry import CsvRecorder, NamedCsvRecorder
 
@@ -21,6 +22,7 @@ class Controller:
         self.root.geometry('980x550')
         self.root.minsize(760, 490)
         self.pressed = set()
+        self.tuning_command = b''
         self.pending_releases = {}
         self.lock = threading.Lock()
         self.events = queue.Queue()
@@ -33,6 +35,7 @@ class Controller:
         self.named_mode = communication_demo
         self.recorder = NamedCsvRecorder(()) if communication_demo else CsvRecorder()
         self.recording_status = tk.StringVar(value='CSV recording off')
+        self.include_parameters = tk.BooleanVar(value=True)
         self.status = tk.StringVar(value='Click Scan to discover robots')
         tk.Label(self.root, text='Wellington XRP Controller',
                  font=('Arial', 17, 'bold')).pack(anchor='w', padx=16, pady=(12, 8))
@@ -64,6 +67,7 @@ class Controller:
         tk.Label(connection_panel, text='WASD = drive   Space = stop   Q/E = servo\n'
                                         'Click this window to activate keyboard',
                  justify='left').pack(anchor='w')
+        self.tuning_panel = TuningPanel(connection_panel, self.set_tuning_command) if communication_demo else None
         tk.Label(connection_panel, text='Telemetry console', font='TkHeadingFont').pack(
             anchor='w', pady=(10, 4)
         )
@@ -96,6 +100,12 @@ class Controller:
         tk.Label(recording_bar, text=title, font='TkHeadingFont').pack(side='left')
         self.record_button = tk.Button(recording_bar, text='Record CSV…', command=self.toggle_recording)
         self.record_button.pack(side='right')
+        if self.named_mode:
+            self.include_parameters_checkbox = tk.Checkbutton(
+                data_panel, text='Include tunable parameters', variable=self.include_parameters,
+                command=self.update_save_controls
+            )
+            self.include_parameters_checkbox.pack(anchor='w')
         status = tk.Label(data_panel, textvariable=self.recording_status, anchor='w')
         status.pack(fill='x', pady=(2, 6))
 
@@ -111,6 +121,8 @@ class Controller:
         if not self.accept_keys:
             return
         k = self.normalize(event.keysym)
+        if self.tuning_panel is not None and event.widget in self.tuning_panel.editors and k != 'space':
+            return
         if not k:
             return
         job = self.pending_releases.pop(k, None)
@@ -123,6 +135,8 @@ class Controller:
         if not self.accept_keys:
             return
         k = self.normalize(event.keysym)
+        if self.tuning_panel is not None and event.widget in self.tuning_panel.editors and k != 'space':
+            return
         if not k:
             return
         # Defer release to absorb OS-generated release/press auto-repeat pairs.
@@ -165,6 +179,8 @@ class Controller:
         self.focus_lost()
         self.disconnect.clear()
         self.connection_id += 1
+        if self.tuning_panel is not None:
+            self.tuning_panel.reset()
         if self.channel_table is not None:
             self.channel_table.reset()
             self.update_save_controls(show_selection=True)
@@ -175,22 +191,40 @@ class Controller:
         )
         self.worker.start()
 
+    def set_tuning_command(self, token):
+        with self.lock:
+            self.tuning_command = token
+
     def get_command(self):
         with self.lock:
-            return ','.join(sorted(self.pressed)).encode('ascii')
+            # Real keys, including Space, always take precedence.
+            if self.pressed:
+                return ','.join(sorted(self.pressed)).encode('ascii')
+            return self.tuning_command
 
     def stop(self):
         self.accept_keys = False
         self.focus_lost()
         self.disconnect.set()
+        if self.tuning_panel is not None:
+            self.tuning_panel.reset()
 
     def update_save_controls(self, show_selection=True):
         if self.recorder.active:
             return
         count = len(self.channel_table.saved)
-        self.record_button.config(state='normal' if self.accept_keys and count else 'disabled')
-        if show_selection:
-            message = f'{count} selected for CSV' if count else 'Check Save beside the channels to record.'
+        include = self.include_parameters.get()
+        waiting = include and not self.tuning_panel.discovery_complete
+        parameter_count = len(self.tuning_panel.parameters) if include else 0
+        ready = self.accept_keys and not waiting and (count or parameter_count)
+        self.record_button.config(state='normal' if ready else 'disabled')
+        if waiting:
+            self.recording_status.set('Waiting for all tunable parameters…')
+        elif show_selection:
+            if count or parameter_count:
+                message = f'CSV columns: {count} measurements · {parameter_count} parameters'
+            else:
+                message = 'Check Save beside the channels to record.'
             self.recording_status.set(message)
 
     def toggle_recording(self):
@@ -200,7 +234,10 @@ class Controller:
 
         recording_connection = self.connection_id
         channels = tuple(self.channel_table.saved) if self.named_mode else ()
-        if self.named_mode and (not self.accept_keys or not channels):
+        include = self.named_mode and self.include_parameters.get()
+        parameters = self.tuning_panel.csv_values() if include else {}
+        if self.named_mode and (not self.accept_keys or not (channels or parameters)
+                                or (include and not self.tuning_panel.discovery_complete)):
             return
         self.focus_lost()
         path = filedialog.asksaveasfilename(
@@ -214,7 +251,10 @@ class Controller:
             return
 
         if self.named_mode:
-            self.recorder = NamedCsvRecorder(channels)
+            parameters = self.tuning_panel.csv_values() if include else {}
+            if include and not self.tuning_panel.discovery_complete:
+                return
+            self.recorder = NamedCsvRecorder(channels, parameters)
         try:
             self.recorder.start(path)
         except OSError as exc:
@@ -223,6 +263,7 @@ class Controller:
 
         if self.named_mode:
             self.channel_table.saving_locked = True
+            self.include_parameters_checkbox.config(state='disabled')
         self.record_button.config(text='Stop Recording')
         self.recording_status.set('Recording CSV · 0 samples')
 
@@ -244,6 +285,7 @@ class Controller:
         self.record_button.config(text='Record CSV…')
         if self.named_mode:
             self.channel_table.saving_locked = False
+            self.include_parameters_checkbox.config(state='normal')
             self.update_save_controls(show_selection=False)
         self.recording_status.set(status or 'CSV closed · {} samples'.format(self.recorder.sample_count))
 
@@ -276,6 +318,8 @@ class Controller:
                         self.update_save_controls()
             elif kind == 'disconnected':
                 self.accept_keys = False
+                if self.tuning_panel is not None:
+                    self.tuning_panel.reset()
                 self.focus_lost()
                 self.status.set(value)
                 if self.named_mode:
@@ -291,8 +335,17 @@ class Controller:
                 connection_id, robot_ms, values, received_mono = value
                 if (self.channel_table is not None and connection_id == self.connection_id
                         and not self.disconnect.is_set()):
+                    if self.tuning_panel.consume(values):
+                        if (self.recorder.active and self.include_parameters.get()
+                                and set(self.tuning_panel.csv_values()) != set(self.recorder.parameters)):
+                            self.stop_recording('CSV closed. Restart to include newly discovered parameters.')
+                        elif not self.recorder.active:
+                            self.update_save_controls()
+                        continue
                     self.channel_table.accept_sample(robot_ms, values)
-                    self.record_sample(received_mono, robot_ms, values)
+                    if self.recorder.active:
+                        parameters = self.tuning_panel.csv_values() if self.recorder.parameters else None
+                        self.record_sample(received_mono, robot_ms, values, parameters)
                     channels_dirty = True
             elif kind == 'sample' and self.plot is not None:
                 received_mono, _, _, connection_id, sample = value
