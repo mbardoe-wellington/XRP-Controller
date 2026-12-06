@@ -1,9 +1,14 @@
 """XRP telemetry reassembly, sample parsing, and CSV recording."""
 import csv
+import json
+import math
 import struct
 import time
 
 TELEMETRY_MAX_BYTES = 1024
+DATA_PREFIX = 'D1:'
+TEXT_PREFIX = 'T1:'
+_MAX_EXACT_INT = 9007199254740991
 SAMPLE_COLUMNS = (
     'robot_uptime_ms', 'servo_setpoint_deg', 'forward_command_pct',
     'turn_command_pct', 'command_age_ms'
@@ -39,6 +44,11 @@ class TelemetryReceiver:
         self.next_index += 1
         if final:
             self.message_id = None
+            if self.buffer.startswith(DATA_PREFIX.encode()):
+                try:
+                    return self.buffer.decode('utf-8')
+                except UnicodeError:
+                    return None
             return self.buffer.decode('utf-8', errors='replace')
         return None
 
@@ -57,6 +67,32 @@ def parse_sample(message):
             or not -100 <= turn <= 100 or command_age < 0):
         return None
     return values
+
+
+def parse_named_sample(message):
+    """Decode one D1 envelope or return None for malformed data."""
+    if not message.startswith(DATA_PREFIX):
+        return None
+    try:
+        envelope = json.loads(message[len(DATA_PREFIX):])
+        if not isinstance(envelope, list) or len(envelope) != 2:
+            return None
+        timestamp, values = envelope
+        if type(timestamp) is not int or not 0 <= timestamp <= _MAX_EXACT_INT:
+            return None
+        if not isinstance(values, dict) or not 1 <= len(values) <= 32:
+            return None
+        for name, number in values.items():
+            if not 1 <= len(name.encode('utf-8')) <= 48:
+                return None
+            if type(number) is int and -_MAX_EXACT_INT <= number <= _MAX_EXACT_INT:
+                continue
+            if type(number) is float and math.isfinite(number):
+                continue
+            return None
+    except (ValueError, RecursionError):
+        return None
+    return timestamp, values
 
 
 class CsvRecorder:

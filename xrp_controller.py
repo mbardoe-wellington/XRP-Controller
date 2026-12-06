@@ -1,4 +1,5 @@
 """Mac/Windows XRP controller. Requires Bleak and Tkinter."""
+import argparse
 import queue
 import threading
 import tkinter as tk
@@ -13,7 +14,7 @@ CONSOLE_MAX_LINES = 1000
 
 
 class Controller:
-    def __init__(self):
+    def __init__(self, communication_demo=False):
         self.root = tk.Tk()
         self.root.title('Wellington XRP Controller')
         self.root.geometry('980x550')
@@ -68,6 +69,25 @@ class Controller:
                                     state='disabled', takefocus=False)
         self.console.pack(fill='both', expand=True)
 
+        self.plot = None
+        self.sample_preview = None
+        self.named_sample_count = 0
+        if communication_demo:
+            tk.Label(data_panel, text='Latest numerical sample', font='TkHeadingFont').pack(anchor='w')
+            self.sample_preview = ScrolledText(data_panel, height=10, wrap='word',
+                                               state='disabled', takefocus=False)
+            self.sample_preview.pack(fill='both', expand=True, pady=(4, 0))
+            self.show_named_sample('Waiting for a robot sample')
+        else:
+            self.build_telemetry_panel(data_panel)
+
+        self.root.bind_all('<KeyPress>', self.key_down)
+        self.root.bind_all('<KeyRelease>', self.key_up)
+        self.root.bind('<FocusOut>', self.focus_lost)
+        self.root.protocol('WM_DELETE_WINDOW', self.close)
+        self.root.after(50, self.refresh)
+
+    def build_telemetry_panel(self, data_panel):
         recording_bar = tk.Frame(data_panel)
         recording_bar.pack(fill='x')
         tk.Label(recording_bar, text='Live telemetry', font='TkHeadingFont').pack(side='left')
@@ -75,11 +95,6 @@ class Controller:
         self.record_button.pack(side='right')
         tk.Label(data_panel, textvariable=self.recording_status).pack(anchor='w', pady=(2, 6))
         self.plot = LiveTelemetryPlot(data_panel)
-        self.root.bind_all('<KeyPress>', self.key_down)
-        self.root.bind_all('<KeyRelease>', self.key_up)
-        self.root.bind('<FocusOut>', self.focus_lost)
-        self.root.protocol('WM_DELETE_WINDOW', self.close)
-        self.root.after(50, self.refresh)
 
     def normalize(self, keysym):
         k = keysym.lower()
@@ -215,8 +230,15 @@ class Controller:
         if follow:
             self.console.see(tk.END)
 
+    def show_named_sample(self, text):
+        self.sample_preview.config(state='normal')
+        self.sample_preview.delete('1.0', tk.END)
+        self.sample_preview.insert('1.0', text)
+        self.sample_preview.config(state='disabled')
+
     def refresh(self):
         plot_dirty = False
+        latest_named = None
         for _ in range(100):
             try:
                 kind, value = self.events.get_nowait()
@@ -232,9 +254,16 @@ class Controller:
                 self.accept_keys = False
                 self.focus_lost()
                 self.status.set(value)
+                if self.sample_preview is not None:
+                    latest_named = None
+                    self.show_named_sample('Disconnected. Waiting for a new sample.')
             elif kind == 'telemetry':
                 self.append_telemetry(*value)
-            elif kind == 'sample':
+            elif kind == 'named_sample':
+                if self.sample_preview is not None and value[0] == self.connection_id:
+                    latest_named = value
+                    self.named_sample_count += 1
+            elif kind == 'sample' and self.plot is not None:
                 received_mono, _, _, connection_id, sample = value
                 self.plot.add_sample(received_mono, connection_id, sample)
                 plot_dirty = True
@@ -246,6 +275,11 @@ class Controller:
                     self.devices[label] = device
                     self.robot_list.insert(tk.END, label)
                 self.status.set('Found {} XRP(s)'.format(len(value)))
+        if latest_named is not None:
+            _, robot_ms, values = latest_named
+            lines = [f'Robot time: {robot_ms} ms   |   Samples received: {self.named_sample_count}', '']
+            lines.extend(f'{name} = {value}' for name, value in values.items())
+            self.show_named_sample('\n'.join(lines))
         if plot_dirty:
             self.plot.redraw()
         with self.lock:
@@ -270,4 +304,8 @@ class Controller:
             self.root.destroy()
 
 if __name__ == '__main__':
-    Controller().root.mainloop()
+    parser = argparse.ArgumentParser(description='Wellington XRP Controller')
+    parser.add_argument('--communication-demo', action='store_true',
+                        help='show the latest named sample in place of graphs and CSV controls')
+    args = parser.parse_args()
+    Controller(communication_demo=args.communication_demo).root.mainloop()

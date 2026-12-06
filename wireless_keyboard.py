@@ -2,6 +2,7 @@
 """Wellington XRP BLE keyboard receiver (MicroPython RP2350)."""
 
 import bluetooth
+import json
 import struct
 import time
 from XRPLib.board import Board
@@ -19,6 +20,13 @@ TELEMETRY_UUID = bluetooth.UUID(
 TELEMETRY_MAX_BYTES = 1024
 _TELEMETRY_CHUNK_BYTES = 16  # 4-byte header + payload fits the default ATT MTU
 _TELEMETRY_QUEUE_SIZE = 4
+_DATA_PREFIX = 'D1:'
+_TEXT_PREFIX = 'T1:'
+_MISSING = object()
+_MAX_FIELDS = 32
+_MAX_NAME_BYTES = 48
+_MAX_EXACT_INT = 9007199254740991
+_INFINITY = float('inf')
 
 
 class WirelessKeyboard:
@@ -66,6 +74,8 @@ class WirelessKeyboard:
         self._released_edges = set()
 
         self._last = None
+        self._sample_tick = time.ticks_ms()
+        self._sample_elapsed_ms = 0
         self._session = 0
         self._command_session = None
         self._telemetry = []
@@ -145,6 +155,9 @@ class WirelessKeyboard:
     def update(self):
         """Refresh key state, key edges and LED."""
 
+        tick = time.ticks_ms()
+        self._sample_elapsed_ms += time.ticks_diff(tick, self._sample_tick)
+        self._sample_tick = tick
         self._previous = self._pressed.copy()
 
         pending = self._pending
@@ -204,9 +217,46 @@ class WirelessKeyboard:
         outgoing = self._telemetry
         if not self.is_connected() or len(outgoing) >= _TELEMETRY_QUEUE_SIZE:
             return False
-
         if len(message) > TELEMETRY_MAX_BYTES:
             return False
+        if message.startswith(_DATA_PREFIX) or message.startswith(_TEXT_PREFIX):
+            message = _TEXT_PREFIX + message
+        return self._queue_telemetry(outgoing, message)
+
+    def send_data(self, name_or_values, value=_MISSING):
+        """Queue a named number or a dict of numbers sharing one robot timestamp.
+
+        Call update() regularly. Return False if disconnected, busy, or the
+        sample cannot fit. Invalid names and values raise ValueError.
+        """
+        outgoing = self._telemetry
+        if not self.is_connected() or len(outgoing) >= _TELEMETRY_QUEUE_SIZE:
+            return False
+
+        if value is _MISSING:
+            values = name_or_values
+        elif isinstance(name_or_values, str):
+            values = {name_or_values: value}
+        else:
+            raise ValueError('Pass a variable name and number, or a dictionary')
+
+        if not isinstance(values, dict) or not 1 <= len(values) <= _MAX_FIELDS:
+            raise ValueError('Pass 1 to 32 named values')
+        for name, number in values.items():
+            if (not isinstance(name, str) or not name or len(name) > _MAX_NAME_BYTES
+                    or len(name.encode('utf-8')) > _MAX_NAME_BYTES):
+                raise ValueError('Names must be 1 to 48 UTF-8 bytes')
+            if type(number) is int and -_MAX_EXACT_INT <= number <= _MAX_EXACT_INT:
+                continue
+            if type(number) is float and -_INFINITY < number < _INFINITY:
+                continue
+            raise ValueError('Values must be finite floats or integers within ±(2**53 - 1)')
+
+        timestamp = self._sample_elapsed_ms + time.ticks_diff(time.ticks_ms(), self._sample_tick)
+        message = _DATA_PREFIX + json.dumps((timestamp, values), separators=(',', ':'))
+        return self._queue_telemetry(outgoing, message)
+
+    def _queue_telemetry(self, outgoing, message):
         payload = message.encode('utf-8')
         if len(payload) > TELEMETRY_MAX_BYTES or outgoing is not self._telemetry:
             return False

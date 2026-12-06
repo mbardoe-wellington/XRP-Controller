@@ -5,7 +5,9 @@ from datetime import datetime
 
 from bleak import BleakClient, BleakScanner
 
-from xrp_telemetry import TelemetryReceiver, parse_sample
+from xrp_telemetry import (
+    DATA_PREFIX, TEXT_PREFIX, TelemetryReceiver, parse_named_sample, parse_sample
+)
 
 UUID = '12345678-1234-5678-1234-56789abcdef1'
 TELEMETRY_UUID = '12345678-1234-5678-1234-56789abcdef2'
@@ -33,8 +35,17 @@ async def ble_loop(device, connection_id, get_command, disconnect, events):
         message = receiver.receive(packet)
         if message is None:
             return
+        if message.startswith(DATA_PREFIX):
+            named = parse_named_sample(message)
+            if named is not None:
+                events.put(('named_sample', (connection_id, *named)))
+            return
+
         received_at = datetime.now().astimezone()
-        sample = parse_sample(message)
+        escaped_text = message.startswith(TEXT_PREFIX)
+        if escaped_text:
+            message = message[len(TEXT_PREFIX):]
+        sample = None if escaped_text else parse_sample(message)
         if sample is not None:
             events.put(('sample', (
                 time.monotonic(), received_at.isoformat(timespec='milliseconds'),
