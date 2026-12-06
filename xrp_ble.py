@@ -38,7 +38,7 @@ async def ble_loop(device, connection_id, get_command, disconnect, events):
         if message.startswith(DATA_PREFIX):
             named = parse_named_sample(message)
             if named is not None:
-                events.put(('named_sample', (connection_id, *named)))
+                events.put(('named_sample', (connection_id, *named, time.monotonic())))
             return
 
         received_at = datetime.now().astimezone()

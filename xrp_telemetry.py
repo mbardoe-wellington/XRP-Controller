@@ -106,11 +106,11 @@ class CsvRecorder:
     def active(self):
         return self._file is not None
 
-    def start(self, path):
+    def start(self, path, columns=CSV_COLUMNS):
         stream = open(path, 'w', encoding='utf-8', newline='')
         try:
             writer = csv.writer(stream)
-            writer.writerow(CSV_COLUMNS)
+            writer.writerow(columns)
             stream.flush()
         except OSError:
             stream.close()
@@ -124,7 +124,10 @@ class CsvRecorder:
         if not self.active or received_mono < self._started:
             return False
         elapsed = received_mono - self._started
-        self._writer.writerow((format(elapsed, '.3f'), received_at, robot, connection_id, *sample))
+        return self.write_row((format(elapsed, '.3f'), received_at, robot, connection_id, *sample))
+
+    def write_row(self, cells):
+        self._writer.writerow(cells)
         self._file.flush()
         self.sample_count += 1
         return True
@@ -134,3 +137,23 @@ class CsvRecorder:
         self._file = self._writer = self._started = None
         if stream is not None:
             stream.close()
+
+
+class NamedCsvRecorder(CsvRecorder):
+    """Write robot time and only the experiment's configured channels."""
+
+    def __init__(self, channels):
+        super().__init__()
+        self.channels = tuple(dict.fromkeys(channels))
+        if any(not name or name == 'robot_time_ms' for name in self.channels):
+            raise ValueError('Channel names must be nonempty and cannot be robot_time_ms')
+
+    def start(self, path):
+        if not self.channels:
+            raise ValueError('Configure at least one channel to save')
+        super().start(path, ('robot_time_ms', *self.channels))
+
+    def record(self, received_mono, robot_ms, values):
+        if not self.active or received_mono < self._started:
+            return False
+        return self.write_row((robot_ms, *(values.get(name, '') for name in self.channels)))

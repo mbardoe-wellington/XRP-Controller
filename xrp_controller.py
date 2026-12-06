@@ -9,7 +9,7 @@ from tkinter.scrolledtext import ScrolledText
 from xrp_ble import run_connection, scan_robots
 from xrp_channels import ChannelTable
 from xrp_plot import LiveTelemetryPlot
-from xrp_telemetry import CsvRecorder
+from xrp_telemetry import CsvRecorder, NamedCsvRecorder
 
 CONSOLE_MAX_LINES = 1000
 
@@ -30,7 +30,8 @@ class Controller:
         self.accept_keys = False
         self.closing = False
         self.connection_id = 0
-        self.recorder = CsvRecorder()
+        self.named_mode = communication_demo
+        self.recorder = NamedCsvRecorder(()) if communication_demo else CsvRecorder()
         self.recording_status = tk.StringVar(value='CSV recording off')
         self.status = tk.StringVar(value='Click Scan to discover robots')
         tk.Label(self.root, text='Wellington XRP Controller',
@@ -38,8 +39,8 @@ class Controller:
 
         columns = tk.Frame(self.root)
         columns.pack(fill='both', expand=True, padx=16, pady=(0, 16))
-        columns.columnconfigure(0, weight=2, minsize=302)
-        columns.columnconfigure(1, weight=3, minsize=382)
+        columns.columnconfigure(0, weight=2, uniform='driver_station', minsize=278)
+        columns.columnconfigure(1, weight=3, uniform='driver_station', minsize=382)
         columns.rowconfigure(0, weight=1)
         connection_panel = tk.Frame(columns)
         connection_panel.grid(row=0, column=0, sticky='nsew', padx=(0, 14))
@@ -58,9 +59,9 @@ class Controller:
         tk.Button(bar, text='Connect', command=self.connect).pack(side='left', padx=(0, 6))
         tk.Button(bar, text='Disconnect / Stop', command=self.stop).pack(side='left')
 
-        self.keys_label = tk.Label(connection_panel, text='Keys: (none)', font=('Arial', 12))
+        self.keys_label = tk.Label(connection_panel, text='Keys: (none)', font=('Arial', 12, 'bold'))
         self.keys_label.pack(anchor='w', pady=(4, 2))
-        tk.Label(connection_panel, text='WASD = drive   Space = stop   Q/E = servo\\n'
+        tk.Label(connection_panel, text='WASD = drive   Space = stop   Q/E = servo\n'
                                         'Click this window to activate keyboard',
                  justify='left').pack(anchor='w')
         tk.Label(connection_panel, text='Telemetry console', font='TkHeadingFont').pack(
@@ -73,7 +74,9 @@ class Controller:
         self.plot = None
         self.channel_table = None
         if communication_demo:
-            self.channel_table = ChannelTable(data_panel)
+            self.build_recording_controls(data_panel, 'Experiment recording')
+            self.channel_table = ChannelTable(data_panel, self.update_save_controls)
+            self.update_save_controls(show_selection=True)
         else:
             self.build_telemetry_panel(data_panel)
 
@@ -84,13 +87,17 @@ class Controller:
         self.root.after(50, self.refresh)
 
     def build_telemetry_panel(self, data_panel):
+        self.build_recording_controls(data_panel, 'Live telemetry')
+        self.plot = LiveTelemetryPlot(data_panel)
+
+    def build_recording_controls(self, data_panel, title):
         recording_bar = tk.Frame(data_panel)
         recording_bar.pack(fill='x')
-        tk.Label(recording_bar, text='Live telemetry', font='TkHeadingFont').pack(side='left')
+        tk.Label(recording_bar, text=title, font='TkHeadingFont').pack(side='left')
         self.record_button = tk.Button(recording_bar, text='Record CSV…', command=self.toggle_recording)
         self.record_button.pack(side='right')
-        tk.Label(data_panel, textvariable=self.recording_status).pack(anchor='w', pady=(2, 6))
-        self.plot = LiveTelemetryPlot(data_panel)
+        status = tk.Label(data_panel, textvariable=self.recording_status, anchor='w')
+        status.pack(fill='x', pady=(2, 6))
 
     def normalize(self, keysym):
         k = keysym.lower()
@@ -160,6 +167,7 @@ class Controller:
         self.connection_id += 1
         if self.channel_table is not None:
             self.channel_table.reset()
+            self.update_save_controls(show_selection=True)
         self.worker = threading.Thread(
             target=run_connection,
             args=(device, self.connection_id, self.get_command, self.disconnect, self.events),
@@ -176,11 +184,24 @@ class Controller:
         self.focus_lost()
         self.disconnect.set()
 
+    def update_save_controls(self, show_selection=True):
+        if self.recorder.active:
+            return
+        count = len(self.channel_table.saved)
+        self.record_button.config(state='normal' if self.accept_keys and count else 'disabled')
+        if show_selection:
+            message = f'{count} selected for CSV' if count else 'Check Save beside the channels to record.'
+            self.recording_status.set(message)
+
     def toggle_recording(self):
         if self.recorder.active:
             self.stop_recording()
             return
 
+        recording_connection = self.connection_id
+        channels = tuple(self.channel_table.saved) if self.named_mode else ()
+        if self.named_mode and (not self.accept_keys or not channels):
+            return
         self.focus_lost()
         path = filedialog.asksaveasfilename(
             parent=self.root, title='Save numerical telemetry',
@@ -189,13 +210,19 @@ class Controller:
         self.focus_lost()
         if not path:
             return
+        if self.named_mode and (not self.accept_keys or self.connection_id != recording_connection):
+            return
 
+        if self.named_mode:
+            self.recorder = NamedCsvRecorder(channels)
         try:
             self.recorder.start(path)
         except OSError as exc:
             self.stop_recording('CSV error: ' + str(exc))
             return
 
+        if self.named_mode:
+            self.channel_table.saving_locked = True
         self.record_button.config(text='Stop Recording')
         self.recording_status.set('Recording CSV · 0 samples')
 
@@ -215,6 +242,9 @@ class Controller:
             if status is None:
                 status = 'CSV error: ' + str(exc)
         self.record_button.config(text='Record CSV…')
+        if self.named_mode:
+            self.channel_table.saving_locked = False
+            self.update_save_controls(show_selection=False)
         self.recording_status.set(status or 'CSV closed · {} samples'.format(self.recorder.sample_count))
 
     def append_telemetry(self, stamp, message):
@@ -242,20 +272,27 @@ class Controller:
                 if not self.disconnect.is_set():
                     self.accept_keys = True
                     self.status.set(value)
+                    if self.named_mode:
+                        self.update_save_controls()
             elif kind == 'disconnected':
                 self.accept_keys = False
                 self.focus_lost()
                 self.status.set(value)
+                if self.named_mode:
+                    if self.recorder.active:
+                        self.stop_recording()
+                    self.record_button.config(state='disabled')
                 if self.channel_table is not None:
                     self.channel_table.mark_disconnected()
                     channels_dirty = True
             elif kind == 'telemetry':
                 self.append_telemetry(*value)
             elif kind == 'named_sample':
-                connection_id, robot_ms, values = value
+                connection_id, robot_ms, values, received_mono = value
                 if (self.channel_table is not None and connection_id == self.connection_id
                         and not self.disconnect.is_set()):
                     self.channel_table.accept_sample(robot_ms, values)
+                    self.record_sample(received_mono, robot_ms, values)
                     channels_dirty = True
             elif kind == 'sample' and self.plot is not None:
                 received_mono, _, _, connection_id, sample = value

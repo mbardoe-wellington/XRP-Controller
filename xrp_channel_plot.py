@@ -19,7 +19,7 @@ class ChannelPlot:
 
         toolbar = ttk.Frame(parent)
         toolbar.pack(fill='x', pady=(6, 3))
-        ttk.Label(toolbar, text='Live plots').pack(side='left')
+        ttk.Label(toolbar, text='Live plots', font='TkHeadingFont').pack(side='left')
         self.window = tk.StringVar(master=parent, value='30 s')
         picker = ttk.Combobox(toolbar, textvariable=self.window, values=('10 s', '30 s', '60 s'),
                               state='readonly', width=5, takefocus=False)
@@ -88,7 +88,8 @@ class ChannelPlot:
 
     def draw_panel(self, graph, traces, left, right, y, height, start, window_ms):
         canvas = self.canvas
-        canvas.create_text(left - 5, y + 6, text=f'Graph {graph}', anchor='e', fill='#334155')
+        canvas.create_text(left - 5, y + 6, text=f'Graph {graph}', anchor='e',
+                           fill='#334155', font='TkHeadingFont')
         slot = (right - left) / len(traces)
         for index, (name, _) in enumerate(traces):
             x = left + index * slot

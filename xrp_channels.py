@@ -9,23 +9,28 @@ GRAPH_CHOICES = ('Off', 'Graph 1', 'Graph 2', 'Graph 3')
 
 
 class ChannelTable:
-    def __init__(self, parent):
+    def __init__(self, parent, on_save_change):
         tk.Label(parent, text='Data channels', font='TkHeadingFont').pack(anchor='w')
         self.status = tk.StringVar(master=parent)
+        self.on_save_change = on_save_change
         tk.Label(parent, textvariable=self.status, anchor='w').pack(fill='x', pady=(2, 6))
         frame = ttk.Frame(parent)
         frame.pack(fill='x')
 
-        self.table = ttk.Treeview(frame, columns=('channel', 'value', 'robot_ms', 'graph'),
+        style = ttk.Style(parent)
+        style.configure('Channels.Treeview.Heading', font='TkHeadingFont')
+        self.table = ttk.Treeview(frame, style='Channels.Treeview', columns=('channel', 'value', 'robot_ms', 'graph', 'save'),
                                   show='headings', selectmode='none', height=4, takefocus=False)
         self.table.heading('channel', text='Variable')
         self.table.heading('value', text='Latest value')
         self.table.heading('robot_ms', text='Robot time (ms)')
         self.table.heading('graph', text='Graph')
-        self.table.column('channel', width=125, minwidth=85)
-        self.table.column('value', width=80, minwidth=65, anchor='e')
-        self.table.column('robot_ms', width=99, minwidth=90, anchor='e')
-        self.table.column('graph', width=75, minwidth=68, anchor='center', stretch=False)
+        self.table.heading('save', text='Save')
+        self.table.column('channel', width=103, minwidth=72)
+        self.table.column('value', width=73, minwidth=63, anchor='e')
+        self.table.column('robot_ms', width=88, minwidth=85, anchor='e')
+        self.table.column('graph', width=68, minwidth=68, anchor='center', stretch=False)
+        self.table.column('save', width=42, minwidth=42, anchor='center', stretch=False)
         scrollbar = ttk.Scrollbar(frame, orient='vertical', command=self.table.yview)
         self.table.config(yscrollcommand=scrollbar.set)
         scrollbar.pack(side='right', fill='y')
@@ -34,12 +39,14 @@ class ChannelTable:
         self.plot_hint = tk.StringVar(master=parent)
         tk.Label(parent, textvariable=self.plot_hint, anchor='w').pack(fill='x', pady=(3, 0))
         self.plot = ChannelPlot(parent)
-        self.table.bind('<Button-1>', self.open_graph_dropdown)
+        self.table.bind('<Button-1>', self.handle_cell_click)
         self.graph_choice = tk.IntVar(master=parent)
         self.graph_menu = tk.Menu(self.table, tearoff=False)
 
         self.rows = {}
         self.assignments = {}
+        self.saved = {}
+        self.saving_locked = False
         self.pending = {}
         self.reset()
 
@@ -51,6 +58,8 @@ class ChannelTable:
         self.graph_menu.unpost()
         self.rows.clear()
         self.assignments.clear()
+        self.saved.clear()
+        self.saving_locked = False
         self.pending.clear()
         self.samples_received = 0
         self.disconnected = False
@@ -73,11 +82,35 @@ class ChannelTable:
             self.pending[name] = (value, robot_ms)
             self.plot.record(robot_ms, name, value)
 
-    def open_graph_dropdown(self, event):
+    def handle_cell_click(self, event):
         row = self.table.identify_row(event.y)
-        if not row or self.table.identify_column(event.x) != '#4':
+        if not row or self.table.identify_region(event.x, event.y) != 'cell':
             return
+        column = self.table.identify_column(event.x)
         name = self.table.set(row, 'channel')
+        if column == '#5':
+            self.toggle_saved(name)
+            return 'break'
+        if column == '#4':
+            self.open_graph_dropdown(row, name)
+            return 'break'
+
+    def toggle_saved(self, name):
+        if self.saving_locked or name == 'robot_time_ms' or name not in self.rows:
+            return
+        if name in self.saved:
+            del self.saved[name]
+        else:
+            self.saved[name] = None
+        self.table.set(self.rows[name], 'save', self.save_cell(name))
+        self.on_save_change()
+
+    def save_cell(self, name):
+        if name == 'robot_time_ms':
+            return '—'
+        return '☑' if name in self.saved else '☐'
+
+    def open_graph_dropdown(self, row, name):
         self.graph_choice.set(self.assignments.get(name, 0))
         self.graph_menu.delete(0, 'end')
         for graph, label in enumerate(GRAPH_CHOICES):
@@ -95,7 +128,6 @@ class ChannelTable:
                                      self.table.winfo_rooty() + y + height)
         finally:
             self.graph_menu.grab_release()
-        return 'break'
 
     def assign_graph(self, name, graph):
         if name not in self.rows or not 0 <= graph < len(GRAPH_CHOICES):
@@ -126,7 +158,7 @@ class ChannelTable:
         """Update only changed rows, once per Tkinter refresh."""
         for name, (value, robot_ms) in self.pending.items():
             row = self.rows[name]
-            cells = (name, str(value), str(robot_ms), self.graph_cell(name))
+            cells = (name, str(value), str(robot_ms), self.graph_cell(name), self.save_cell(name))
             if self.table.exists(row):
                 self.table.item(row, values=cells)
             else:
