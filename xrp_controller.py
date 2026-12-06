@@ -7,6 +7,7 @@ from tkinter import filedialog
 from tkinter.scrolledtext import ScrolledText
 
 from xrp_ble import run_connection, scan_robots
+from xrp_channels import ChannelTable
 from xrp_plot import LiveTelemetryPlot
 from xrp_telemetry import CsvRecorder
 
@@ -70,14 +71,9 @@ class Controller:
         self.console.pack(fill='both', expand=True)
 
         self.plot = None
-        self.sample_preview = None
-        self.named_sample_count = 0
+        self.channel_table = None
         if communication_demo:
-            tk.Label(data_panel, text='Latest numerical sample', font='TkHeadingFont').pack(anchor='w')
-            self.sample_preview = ScrolledText(data_panel, height=10, wrap='word',
-                                               state='disabled', takefocus=False)
-            self.sample_preview.pack(fill='both', expand=True, pady=(4, 0))
-            self.show_named_sample('Waiting for a robot sample')
+            self.channel_table = ChannelTable(data_panel)
         else:
             self.build_telemetry_panel(data_panel)
 
@@ -162,6 +158,8 @@ class Controller:
         self.focus_lost()
         self.disconnect.clear()
         self.connection_id += 1
+        if self.channel_table is not None:
+            self.channel_table.reset()
         self.worker = threading.Thread(
             target=run_connection,
             args=(device, self.connection_id, self.get_command, self.disconnect, self.events),
@@ -230,15 +228,9 @@ class Controller:
         if follow:
             self.console.see(tk.END)
 
-    def show_named_sample(self, text):
-        self.sample_preview.config(state='normal')
-        self.sample_preview.delete('1.0', tk.END)
-        self.sample_preview.insert('1.0', text)
-        self.sample_preview.config(state='disabled')
-
     def refresh(self):
         plot_dirty = False
-        latest_named = None
+        channels_dirty = False
         for _ in range(100):
             try:
                 kind, value = self.events.get_nowait()
@@ -254,15 +246,17 @@ class Controller:
                 self.accept_keys = False
                 self.focus_lost()
                 self.status.set(value)
-                if self.sample_preview is not None:
-                    latest_named = None
-                    self.show_named_sample('Disconnected. Waiting for a new sample.')
+                if self.channel_table is not None:
+                    self.channel_table.mark_disconnected()
+                    channels_dirty = True
             elif kind == 'telemetry':
                 self.append_telemetry(*value)
             elif kind == 'named_sample':
-                if self.sample_preview is not None and value[0] == self.connection_id:
-                    latest_named = value
-                    self.named_sample_count += 1
+                connection_id, robot_ms, values = value
+                if (self.channel_table is not None and connection_id == self.connection_id
+                        and not self.disconnect.is_set()):
+                    self.channel_table.accept_sample(robot_ms, values)
+                    channels_dirty = True
             elif kind == 'sample' and self.plot is not None:
                 received_mono, _, _, connection_id, sample = value
                 self.plot.add_sample(received_mono, connection_id, sample)
@@ -275,11 +269,8 @@ class Controller:
                     self.devices[label] = device
                     self.robot_list.insert(tk.END, label)
                 self.status.set('Found {} XRP(s)'.format(len(value)))
-        if latest_named is not None:
-            _, robot_ms, values = latest_named
-            lines = [f'Robot time: {robot_ms} ms   |   Samples received: {self.named_sample_count}', '']
-            lines.extend(f'{name} = {value}' for name, value in values.items())
-            self.show_named_sample('\n'.join(lines))
+        if channels_dirty:
+            self.channel_table.render()
         if plot_dirty:
             self.plot.redraw()
         with self.lock:
@@ -306,6 +297,6 @@ class Controller:
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Wellington XRP Controller')
     parser.add_argument('--communication-demo', action='store_true',
-                        help='show the latest named sample in place of graphs and CSV controls')
+                        help='show live named data channels in place of graphs and CSV controls')
     args = parser.parse_args()
     Controller(communication_demo=args.communication_demo).root.mainloop()
