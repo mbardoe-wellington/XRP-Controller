@@ -1,44 +1,113 @@
-"""Mac/Windows XRP controller. Requires: pip install bleak. tkinter is required."""
-import asyncio
+"""Mac/Windows XRP controller. Requires Bleak and Tkinter."""
+import argparse
 import queue
 import threading
 import tkinter as tk
-from bleak import BleakScanner, BleakClient
+from tkinter import filedialog
+from tkinter.scrolledtext import ScrolledText
 
-UUID = '12345678-1234-5678-1234-56789abcdef1'
-PREFIX = 'Wellington-XRP-'
-SEND_INTERVAL = 0.05
+from xrp_ble import run_connection, scan_robots
+from xrp_channels import ChannelTable
+from xrp_tuning import TuningPanel
+from xrp_plot import LiveTelemetryPlot
+from xrp_telemetry import CsvRecorder, NamedCsvRecorder
+
+CONSOLE_MAX_LINES = 1000
+
 
 class Controller:
-    def __init__(self):
+    def __init__(self, communication_demo=False):
         self.root = tk.Tk()
         self.root.title('Wellington XRP Controller')
-        self.root.geometry('450x340')
+        self.root.geometry('980x550')
+        self.root.minsize(760, 490)
         self.pressed = set()
+        self.tuning_command = b''
         self.pending_releases = {}
         self.lock = threading.Lock()
         self.events = queue.Queue()
         self.devices = {}
         self.worker = None
         self.disconnect = threading.Event()
+        self.accept_keys = False
+        self.closing = False
+        self.connection_id = 0
+        self.named_mode = communication_demo
+        self.recorder = NamedCsvRecorder(()) if communication_demo else CsvRecorder()
+        self.recording_status = tk.StringVar(value='CSV recording off')
+        self.include_parameters = tk.BooleanVar(value=True)
         self.status = tk.StringVar(value='Click Scan to discover robots')
-        tk.Label(self.root, text='Wellington XRP Controller', font=('Arial', 17, 'bold')).pack(pady=12)
-        tk.Label(self.root, textvariable=self.status).pack(pady=6)
-        self.robot_list = tk.Listbox(self.root, height=5, exportselection=False)
-        self.robot_list.pack(fill='x', padx=20)
-        bar = tk.Frame(self.root)
-        bar.pack(pady=10)
-        tk.Button(bar, text='Scan', command=self.scan).pack(side='left', padx=6)
-        tk.Button(bar, text='Connect', command=self.connect).pack(side='left', padx=6)
-        tk.Button(bar, text='Disconnect / Stop', command=self.stop).pack(side='left', padx=6)
-        self.keys_label = tk.Label(self.root, text='Keys: (none)', font=('Arial', 12))
-        self.keys_label.pack(pady=12)
-        tk.Label(self.root, text='WASD = drive   Space = stop\nClick this window to activate keyboard').pack()
+        tk.Label(self.root, text='Wellington XRP Controller',
+                 font=('Arial', 17, 'bold')).pack(anchor='w', padx=16, pady=(12, 8))
+
+        columns = tk.Frame(self.root)
+        columns.pack(fill='both', expand=True, padx=16, pady=(0, 16))
+        columns.columnconfigure(0, weight=2, uniform='driver_station', minsize=278)
+        columns.columnconfigure(1, weight=3, uniform='driver_station', minsize=382)
+        columns.rowconfigure(0, weight=1)
+        connection_panel = tk.Frame(columns)
+        connection_panel.grid(row=0, column=0, sticky='nsew', padx=(0, 14))
+        data_panel = tk.Frame(columns)
+        data_panel.grid(row=0, column=1, sticky='nsew')
+
+        tk.Label(connection_panel, text='Connection', font='TkHeadingFont').pack(anchor='w')
+        status_label = tk.Label(connection_panel, textvariable=self.status, justify='left')
+        status_label.pack(fill='x', anchor='w', pady=(2, 6))
+        status_label.bind('<Configure>', lambda event: status_label.config(wraplength=event.width))
+        self.robot_list = tk.Listbox(connection_panel, height=4, exportselection=False)
+        self.robot_list.pack(fill='x')
+        bar = tk.Frame(connection_panel)
+        bar.pack(fill='x', pady=6)
+        tk.Button(bar, text='Scan', command=self.scan).pack(side='left', padx=(0, 6))
+        tk.Button(bar, text='Connect', command=self.connect).pack(side='left', padx=(0, 6))
+        tk.Button(bar, text='Disconnect / Stop', command=self.stop).pack(side='left')
+
+        self.keys_label = tk.Label(connection_panel, text='Keys: (none)', font=('Arial', 12, 'bold'))
+        self.keys_label.pack(anchor='w', pady=(4, 2))
+        tk.Label(connection_panel, text='WASD = drive   Space = stop   Q/E = servo\n'
+                                        'Click this window to activate keyboard',
+                 justify='left').pack(anchor='w')
+        self.tuning_panel = TuningPanel(connection_panel, self.set_tuning_command) if communication_demo else None
+        tk.Label(connection_panel, text='Telemetry console', font='TkHeadingFont').pack(
+            anchor='w', pady=(10, 4)
+        )
+        self.console = ScrolledText(connection_panel, height=5, wrap='word',
+                                    state='disabled', takefocus=False)
+        self.console.pack(fill='both', expand=True)
+
+        self.plot = None
+        self.channel_table = None
+        if communication_demo:
+            self.build_recording_controls(data_panel, 'Experiment recording')
+            self.channel_table = ChannelTable(data_panel, self.update_save_controls)
+            self.update_save_controls(show_selection=True)
+        else:
+            self.build_telemetry_panel(data_panel)
+
         self.root.bind_all('<KeyPress>', self.key_down)
         self.root.bind_all('<KeyRelease>', self.key_up)
         self.root.bind('<FocusOut>', self.focus_lost)
         self.root.protocol('WM_DELETE_WINDOW', self.close)
         self.root.after(50, self.refresh)
+
+    def build_telemetry_panel(self, data_panel):
+        self.build_recording_controls(data_panel, 'Live telemetry')
+        self.plot = LiveTelemetryPlot(data_panel)
+
+    def build_recording_controls(self, data_panel, title):
+        recording_bar = tk.Frame(data_panel)
+        recording_bar.pack(fill='x')
+        tk.Label(recording_bar, text=title, font='TkHeadingFont').pack(side='left')
+        self.record_button = tk.Button(recording_bar, text='Record CSV…', command=self.toggle_recording)
+        self.record_button.pack(side='right')
+        if self.named_mode:
+            self.include_parameters_checkbox = tk.Checkbutton(
+                data_panel, text='Include tunable parameters', variable=self.include_parameters,
+                command=self.update_save_controls
+            )
+            self.include_parameters_checkbox.pack(anchor='w')
+        status = tk.Label(data_panel, textvariable=self.recording_status, anchor='w')
+        status.pack(fill='x', pady=(2, 6))
 
     def normalize(self, keysym):
         k = keysym.lower()
@@ -46,10 +115,14 @@ class Controller:
                    'control_r':'ctrl', 'alt_l':'alt', 'alt_r':'alt',
                    'return':'enter', 'escape':'esc', 'prior':'pageup', 'next':'pagedown'}
         k = aliases.get(k, k)
-        return k if len(k) <= 16 and k.replace('_', '').isalnum() else None
+        return k if len(k) <= 16 and k.isascii() and k.replace('_', '').isalnum() else None
 
     def key_down(self, event):
+        if not self.accept_keys:
+            return
         k = self.normalize(event.keysym)
+        if self.tuning_panel is not None and event.widget in self.tuning_panel.editors and k != 'space':
+            return
         if not k:
             return
         job = self.pending_releases.pop(k, None)
@@ -59,7 +132,11 @@ class Controller:
             self.pressed.add(k)
 
     def key_up(self, event):
+        if not self.accept_keys:
+            return
         k = self.normalize(event.keysym)
+        if self.tuning_panel is not None and event.widget in self.tuning_panel.editors and k != 'space':
+            return
         if not k:
             return
         # Defer release to absorb OS-generated release/press auto-repeat pairs.
@@ -87,14 +164,7 @@ class Controller:
         self.status.set('Scanning...')
         self.robot_list.delete(0, tk.END)
         self.devices.clear()
-        def work():
-            try:
-                devices = asyncio.run(BleakScanner.discover(timeout=6))
-                found = [(d.name, d) for d in devices if d.name and d.name.startswith(PREFIX)]
-                self.events.put(('scan', found))
-            except Exception as exc:
-                self.events.put(('status', 'Scan error: ' + str(exc)))
-        threading.Thread(target=work, daemon=True).start()
+        threading.Thread(target=scan_robots, args=(self.events,), daemon=True).start()
 
     def connect(self):
         selection = self.robot_list.curselection()
@@ -106,54 +176,217 @@ class Controller:
             return
         name = self.robot_list.get(selection[0])
         device = self.devices[name]
+        self.focus_lost()
         self.disconnect.clear()
-        self.worker = threading.Thread(target=lambda: asyncio.run(self.ble_loop(device)), daemon=True)
+        self.connection_id += 1
+        if self.tuning_panel is not None:
+            self.tuning_panel.reset()
+        if self.channel_table is not None:
+            self.channel_table.reset()
+            self.update_save_controls(show_selection=True)
+        self.worker = threading.Thread(
+            target=run_connection,
+            args=(device, self.connection_id, self.get_command, self.disconnect, self.events),
+            daemon=True
+        )
         self.worker.start()
 
-    async def ble_loop(self, device):
-        try:
-            self.events.put(('status', 'Connecting to ' + device.name + '...'))
-            async with BleakClient(device) as client:
-                self.events.put(('status', 'Connected: ' + device.name))
-                while client.is_connected and not self.disconnect.is_set():
-                    with self.lock:
-                        packet = ','.join(sorted(self.pressed)).encode('ascii')
-                    await client.write_gatt_char(UUID, packet, response=False)
-                    await asyncio.sleep(SEND_INTERVAL)
-                if client.is_connected:
-                    await client.write_gatt_char(UUID, b'', response=False)
-        except Exception as exc:
-            self.events.put(('status', 'Connection error: ' + str(exc)))
-        finally:
-            self.events.put(('status', 'Disconnected'))
+    def set_tuning_command(self, token):
+        with self.lock:
+            self.tuning_command = token
+
+    def get_command(self):
+        with self.lock:
+            # Real keys, including Space, always take precedence.
+            if self.pressed:
+                return ','.join(sorted(self.pressed)).encode('ascii')
+            return self.tuning_command
 
     def stop(self):
+        self.accept_keys = False
         self.focus_lost()
         self.disconnect.set()
+        if self.tuning_panel is not None:
+            self.tuning_panel.reset()
+
+    def update_save_controls(self, show_selection=True):
+        if self.recorder.active:
+            return
+        count = len(self.channel_table.saved)
+        include = self.include_parameters.get()
+        waiting = include and not self.tuning_panel.discovery_complete
+        parameter_count = len(self.tuning_panel.parameters) if include else 0
+        ready = self.accept_keys and not waiting and (count or parameter_count)
+        self.record_button.config(state='normal' if ready else 'disabled')
+        if waiting:
+            self.recording_status.set('Waiting for all tunable parameters…')
+        elif show_selection:
+            if count or parameter_count:
+                message = f'CSV columns: {count} measurements · {parameter_count} parameters'
+            else:
+                message = 'Check Save beside the channels to record.'
+            self.recording_status.set(message)
+
+    def toggle_recording(self):
+        if self.recorder.active:
+            self.stop_recording()
+            return
+
+        recording_connection = self.connection_id
+        channels = tuple(self.channel_table.saved) if self.named_mode else ()
+        include = self.named_mode and self.include_parameters.get()
+        parameters = self.tuning_panel.csv_values() if include else {}
+        if self.named_mode and (not self.accept_keys or not (channels or parameters)
+                                or (include and not self.tuning_panel.discovery_complete)):
+            return
+        self.focus_lost()
+        path = filedialog.asksaveasfilename(
+            parent=self.root, title='Save numerical telemetry',
+            defaultextension='.csv', filetypes=[('CSV files', '*.csv')]
+        )
+        self.focus_lost()
+        if not path:
+            return
+        if self.named_mode and (not self.accept_keys or self.connection_id != recording_connection):
+            return
+
+        if self.named_mode:
+            parameters = self.tuning_panel.csv_values() if include else {}
+            if include and not self.tuning_panel.discovery_complete:
+                return
+            self.recorder = NamedCsvRecorder(channels, parameters)
+        try:
+            self.recorder.start(path)
+        except OSError as exc:
+            self.stop_recording('CSV error: ' + str(exc))
+            return
+
+        if self.named_mode:
+            self.channel_table.saving_locked = True
+            self.include_parameters_checkbox.config(state='disabled')
+        self.record_button.config(text='Stop Recording')
+        self.recording_status.set('Recording CSV · 0 samples')
+
+    def record_sample(self, *sample_event):
+        try:
+            if self.recorder.record(*sample_event):
+                self.recording_status.set(
+                    'Recording CSV · {} samples'.format(self.recorder.sample_count)
+                )
+        except OSError as exc:
+            self.stop_recording('CSV error: ' + str(exc))
+
+    def stop_recording(self, status=None):
+        try:
+            self.recorder.close()
+        except OSError as exc:
+            if status is None:
+                status = 'CSV error: ' + str(exc)
+        self.record_button.config(text='Record CSV…')
+        if self.named_mode:
+            self.channel_table.saving_locked = False
+            self.include_parameters_checkbox.config(state='normal')
+            self.update_save_controls(show_selection=False)
+        self.recording_status.set(status or 'CSV closed · {} samples'.format(self.recorder.sample_count))
+
+    def append_telemetry(self, stamp, message):
+        follow = self.console.yview()[1] >= 1.0
+        self.console.config(state='normal')
+        self.console.insert(tk.END, '[{}] {}\n'.format(stamp, message))
+        line_count = int(self.console.index('end-1c').split('.')[0]) - 1
+        if line_count > CONSOLE_MAX_LINES:
+            self.console.delete('1.0', '{}.0'.format(line_count - CONSOLE_MAX_LINES + 1))
+        self.console.config(state='disabled')
+        if follow:
+            self.console.see(tk.END)
 
     def refresh(self):
-        while True:
+        plot_dirty = False
+        channels_dirty = False
+        for _ in range(100):
             try:
                 kind, value = self.events.get_nowait()
             except queue.Empty:
                 break
             if kind == 'status':
                 self.status.set(value)
+            elif kind == 'ready':
+                if not self.disconnect.is_set():
+                    self.accept_keys = True
+                    self.status.set(value)
+                    if self.named_mode:
+                        self.update_save_controls()
+            elif kind == 'disconnected':
+                self.accept_keys = False
+                if self.tuning_panel is not None:
+                    self.tuning_panel.reset()
+                self.focus_lost()
+                self.status.set(value)
+                if self.named_mode:
+                    if self.recorder.active:
+                        self.stop_recording()
+                    self.record_button.config(state='disabled')
+                if self.channel_table is not None:
+                    self.channel_table.mark_disconnected()
+                    channels_dirty = True
+            elif kind == 'telemetry':
+                self.append_telemetry(*value)
+            elif kind == 'named_sample':
+                connection_id, robot_ms, values, received_mono = value
+                if (self.channel_table is not None and connection_id == self.connection_id
+                        and not self.disconnect.is_set()):
+                    if self.tuning_panel.consume(values):
+                        if (self.recorder.active and self.include_parameters.get()
+                                and set(self.tuning_panel.csv_values()) != set(self.recorder.parameters)):
+                            self.stop_recording('CSV closed. Restart to include newly discovered parameters.')
+                        elif not self.recorder.active:
+                            self.update_save_controls()
+                        continue
+                    self.channel_table.accept_sample(robot_ms, values)
+                    if self.recorder.active:
+                        parameters = self.tuning_panel.csv_values() if self.recorder.parameters else None
+                        self.record_sample(received_mono, robot_ms, values, parameters)
+                    channels_dirty = True
+            elif kind == 'sample' and self.plot is not None:
+                received_mono, _, _, connection_id, sample = value
+                self.plot.add_sample(received_mono, connection_id, sample)
+                plot_dirty = True
+                self.record_sample(*value)
             elif kind == 'scan':
-                for name, device in sorted(value):
+                for name, device in sorted(value, key=lambda item: (item[0], item[1].address)):
                     # Handle duplicate advertised names by displaying address too.
                     label = '{} ({})'.format(name, device.address)
                     self.devices[label] = device
                     self.robot_list.insert(tk.END, label)
                 self.status.set('Found {} XRP(s)'.format(len(value)))
+        if channels_dirty:
+            self.channel_table.render()
+        if plot_dirty:
+            self.plot.redraw()
         with self.lock:
             keys = ', '.join(sorted(self.pressed)) or '(none)'
         self.keys_label.config(text='Keys: ' + keys)
         self.root.after(50, self.refresh)
 
     def close(self):
+        if self.closing:
+            return
+        self.closing = True
         self.stop()
-        self.root.destroy()
+        if self.recorder.active:
+            self.stop_recording()
+        self.root.withdraw()
+        self.finish_close(20)
+
+    def finish_close(self, checks_left):
+        if checks_left and self.worker and self.worker.is_alive():
+            self.root.after(50, self.finish_close, checks_left - 1)
+        else:
+            self.root.destroy()
 
 if __name__ == '__main__':
-    Controller().root.mainloop()
+    parser = argparse.ArgumentParser(description='Wellington XRP Controller')
+    parser.add_argument('--communication-demo', action='store_true',
+                        help='show live named data channels in place of graphs and CSV controls')
+    args = parser.parse_args()
+    Controller(communication_demo=args.communication_demo).root.mainloop()
