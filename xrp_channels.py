@@ -2,7 +2,10 @@
 import tkinter as tk
 from tkinter import ttk
 
+from xrp_channel_plot import MAX_TRACES, ChannelPlot
+
 MAX_CHANNELS = 256
+GRAPH_CHOICES = ('Off', 'Graph 1', 'Graph 2', 'Graph 3')
 
 
 class ChannelTable:
@@ -11,22 +14,32 @@ class ChannelTable:
         self.status = tk.StringVar(master=parent)
         tk.Label(parent, textvariable=self.status, anchor='w').pack(fill='x', pady=(2, 6))
         frame = ttk.Frame(parent)
-        frame.pack(fill='both', expand=True)
+        frame.pack(fill='x')
 
-        self.table = ttk.Treeview(frame, columns=('channel', 'value', 'robot_ms'),
-                                  show='headings', selectmode='browse', takefocus=False)
+        self.table = ttk.Treeview(frame, columns=('channel', 'value', 'robot_ms', 'graph'),
+                                  show='headings', selectmode='none', height=4, takefocus=False)
         self.table.heading('channel', text='Variable')
         self.table.heading('value', text='Latest value')
         self.table.heading('robot_ms', text='Robot time (ms)')
-        self.table.column('channel', width=140, minwidth=95)
-        self.table.column('value', width=105, minwidth=80, anchor='e')
-        self.table.column('robot_ms', width=110, minwidth=95, anchor='e')
+        self.table.heading('graph', text='Graph')
+        self.table.column('channel', width=125, minwidth=85)
+        self.table.column('value', width=80, minwidth=65, anchor='e')
+        self.table.column('robot_ms', width=99, minwidth=90, anchor='e')
+        self.table.column('graph', width=75, minwidth=68, anchor='center', stretch=False)
         scrollbar = ttk.Scrollbar(frame, orient='vertical', command=self.table.yview)
         self.table.config(yscrollcommand=scrollbar.set)
         scrollbar.pack(side='right', fill='y')
         self.table.pack(side='left', fill='both', expand=True)
 
+        self.plot_hint = tk.StringVar(master=parent)
+        tk.Label(parent, textvariable=self.plot_hint, anchor='w').pack(fill='x', pady=(3, 0))
+        self.plot = ChannelPlot(parent)
+        self.table.bind('<Button-1>', self.open_graph_dropdown)
+        self.graph_choice = tk.IntVar(master=parent)
+        self.graph_menu = tk.Menu(self.table, tearoff=False)
+
         self.rows = {}
+        self.assignments = {}
         self.pending = {}
         self.reset()
 
@@ -35,11 +48,15 @@ class ChannelTable:
         children = self.table.get_children()
         if children:
             self.table.delete(*children)
+        self.graph_menu.unpost()
         self.rows.clear()
+        self.assignments.clear()
         self.pending.clear()
         self.samples_received = 0
         self.disconnected = False
         self.limit_reached = False
+        self.plot.reset()
+        self.plot_hint.set('Choose a graph in each row. Matching numbers share an axis.')
         self.render()
 
     def accept_sample(self, robot_ms, values):
@@ -54,6 +71,53 @@ class ChannelTable:
                 # Use an internal row ID so arbitrary channel names remain display text.
                 self.rows[name] = str(len(self.rows))
             self.pending[name] = (value, robot_ms)
+            self.plot.record(robot_ms, name, value)
+
+    def open_graph_dropdown(self, event):
+        row = self.table.identify_row(event.y)
+        if not row or self.table.identify_column(event.x) != '#4':
+            return
+        name = self.table.set(row, 'channel')
+        self.graph_choice.set(self.assignments.get(name, 0))
+        self.graph_menu.delete(0, 'end')
+        for graph, label in enumerate(GRAPH_CHOICES):
+            full = sum(number == graph for number in self.assignments.values()) >= MAX_TRACES
+            available = graph == 0 or not full or self.graph_choice.get() == graph
+            self.graph_menu.add_radiobutton(
+                label=label if available else f'{label} (full)',
+                variable=self.graph_choice, value=graph,
+                state='normal' if available else 'disabled',
+                command=lambda choice=graph: self.assign_graph(name, choice)
+            )
+        x, y, _, height = self.table.bbox(row, 'graph')
+        try:
+            self.graph_menu.tk_popup(self.table.winfo_rootx() + x,
+                                     self.table.winfo_rooty() + y + height)
+        finally:
+            self.graph_menu.grab_release()
+        return 'break'
+
+    def assign_graph(self, name, graph):
+        if name not in self.rows or not 0 <= graph < len(GRAPH_CHOICES):
+            return
+        if graph and self.assignments.get(name) != graph:
+            if sum(number == graph for number in self.assignments.values()) >= MAX_TRACES:
+                return
+        if graph:
+            self.assignments[name] = graph
+        else:
+            self.assignments.pop(name, None)
+
+        row = self.rows[name]
+        if self.table.exists(row):
+            self.table.set(row, 'graph', self.graph_cell(name))
+        groups = {}
+        for channel, number in self.assignments.items():
+            groups.setdefault(number, []).append(channel)
+        self.plot.set_groups(groups)
+
+    def graph_cell(self, name):
+        return GRAPH_CHOICES[self.assignments.get(name, 0)] + ' ▾'
 
     def mark_disconnected(self):
         self.disconnected = True
@@ -62,12 +126,14 @@ class ChannelTable:
         """Update only changed rows, once per Tkinter refresh."""
         for name, (value, robot_ms) in self.pending.items():
             row = self.rows[name]
-            cells = (name, str(value), str(robot_ms))
+            cells = (name, str(value), str(robot_ms), self.graph_cell(name))
             if self.table.exists(row):
                 self.table.item(row, values=cells)
             else:
                 self.table.insert('', 'end', iid=row, values=cells)
         self.pending.clear()
+        if self.plot.groups:
+            self.plot.schedule_redraw()
 
         if self.disconnected:
             status = 'Disconnected. Showing last received values.'
