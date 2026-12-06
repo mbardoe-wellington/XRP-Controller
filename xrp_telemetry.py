@@ -1,0 +1,100 @@
+"""XRP telemetry reassembly, sample parsing, and CSV recording."""
+import csv
+import struct
+import time
+
+TELEMETRY_MAX_BYTES = 1024
+SAMPLE_COLUMNS = (
+    'robot_uptime_ms', 'servo_setpoint_deg', 'forward_command_pct',
+    'turn_command_pct', 'command_age_ms'
+)
+CSV_COLUMNS = ('elapsed_s', 'received_at', 'robot', 'connection_id') + SAMPLE_COLUMNS
+
+
+class TelemetryReceiver:
+    """Reassemble UTF-8 messages and discard frames with missing chunks."""
+
+    def __init__(self):
+        self.message_id = None
+        self.next_index = 0
+        self.buffer = bytearray()
+
+    def receive(self, packet):
+        if not 4 <= len(packet) <= 20:
+            return None
+        message_id, index, final = struct.unpack_from('<HBB', packet)
+        if final not in (0, 1) or (not final and len(packet) != 20):
+            self.message_id = None
+            return None
+        if index == 0:
+            self.message_id = message_id
+            self.next_index = 0
+            self.buffer.clear()
+        if (self.message_id != message_id or index != self.next_index
+                or len(self.buffer) + len(packet) - 4 > TELEMETRY_MAX_BYTES):
+            self.message_id = None
+            return None
+
+        self.buffer.extend(packet[4:])
+        self.next_index += 1
+        if final:
+            self.message_id = None
+            return self.buffer.decode('utf-8', errors='replace')
+        return None
+
+
+def parse_sample(message):
+    """Parse the reserved S1 telemetry format and validate its numeric fields."""
+    fields = message.split(',')
+    if len(fields) != 6 or fields[0] != 'S1':
+        return None
+    try:
+        values = tuple(int(field) for field in fields[1:])
+    except ValueError:
+        return None
+    uptime, servo, forward, turn, command_age = values
+    if (uptime < 0 or not 0 <= servo <= 180 or not -100 <= forward <= 100
+            or not -100 <= turn <= 100 or command_age < 0):
+        return None
+    return values
+
+
+class CsvRecorder:
+    def __init__(self):
+        self._file = None
+        self._writer = None
+        self._started = None
+        self.sample_count = 0
+
+    @property
+    def active(self):
+        return self._file is not None
+
+    def start(self, path):
+        stream = open(path, 'w', encoding='utf-8', newline='')
+        try:
+            writer = csv.writer(stream)
+            writer.writerow(CSV_COLUMNS)
+            stream.flush()
+        except OSError:
+            stream.close()
+            raise
+        self._file = stream
+        self._writer = writer
+        self._started = time.monotonic()
+        self.sample_count = 0
+
+    def record(self, received_mono, received_at, robot, connection_id, sample):
+        if not self.active or received_mono < self._started:
+            return False
+        elapsed = received_mono - self._started
+        self._writer.writerow((format(elapsed, '.3f'), received_at, robot, connection_id, *sample))
+        self._file.flush()
+        self.sample_count += 1
+        return True
+
+    def close(self):
+        stream = self._file
+        self._file = self._writer = self._started = None
+        if stream is not None:
+            stream.close()

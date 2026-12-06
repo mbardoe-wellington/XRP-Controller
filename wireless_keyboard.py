@@ -275,5 +275,3 @@ class WirelessKeyboard:
             if self.is_connected()
             else set()
         )
-
-

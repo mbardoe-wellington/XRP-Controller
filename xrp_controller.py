@@ -1,172 +1,15 @@
-"""Mac/Windows XRP controller. Requires: pip install bleak. tkinter is required."""
-import asyncio
-import csv
+"""Mac/Windows XRP controller. Requires Bleak and Tkinter."""
 import queue
-import struct
 import threading
-import time
 import tkinter as tk
-from collections import deque
-from datetime import datetime
 from tkinter import filedialog
 from tkinter.scrolledtext import ScrolledText
-from bleak import BleakScanner, BleakClient
 
-UUID = '12345678-1234-5678-1234-56789abcdef1'
-TELEMETRY_UUID = '12345678-1234-5678-1234-56789abcdef2'
-TELEMETRY_MAX_BYTES = 1024
+from xrp_ble import run_connection, scan_robots
+from xrp_plot import LiveTelemetryPlot
+from xrp_telemetry import CsvRecorder
+
 CONSOLE_MAX_LINES = 1000
-PLOT_WINDOW_SECONDS = 30
-PLOT_GAP_SECONDS = 1
-PLOT_MAX_SAMPLES = 512
-SAMPLE_COLUMNS = (
-    'robot_uptime_ms', 'servo_setpoint_deg', 'forward_command_pct',
-    'turn_command_pct', 'command_age_ms'
-)
-CSV_COLUMNS = ('elapsed_s', 'received_at', 'robot', 'connection_id') + SAMPLE_COLUMNS
-PREFIX = 'Wellington-XRP-'
-SEND_INTERVAL = 0.05
-
-class TelemetryReceiver:
-    """Reassemble UTF-8 messages and discard frames with missing chunks."""
-
-    def __init__(self):
-        self.message_id = None
-        self.next_index = 0
-        self.buffer = bytearray()
-
-    def receive(self, packet):
-        if not 4 <= len(packet) <= 20:
-            return None
-        message_id, index, final = struct.unpack_from('<HBB', packet)
-        if final not in (0, 1) or (not final and len(packet) != 20):
-            self.message_id = None
-            return None
-        if index == 0:
-            self.message_id = message_id
-            self.next_index = 0
-            self.buffer.clear()
-        if (self.message_id != message_id or index != self.next_index
-                or len(self.buffer) + len(packet) - 4 > TELEMETRY_MAX_BYTES):
-            self.message_id = None
-            return None
-
-        self.buffer.extend(packet[4:])
-        self.next_index += 1
-        if final:
-            self.message_id = None
-            return self.buffer.decode('utf-8', errors='replace')
-        return None
-
-
-def parse_sample(message):
-    """Parse the reserved S1 telemetry format and validate its numeric fields."""
-    fields = message.split(',')
-    if len(fields) != 6 or fields[0] != 'S1':
-        return None
-    try:
-        values = tuple(int(field) for field in fields[1:])
-    except ValueError:
-        return None
-    uptime, servo, forward, turn, command_age = values
-    if (uptime < 0 or not 0 <= servo <= 180 or not -100 <= forward <= 100
-            or not -100 <= turn <= 100 or command_age < 0):
-        return None
-    return values
-
-
-class LiveTelemetryPlot:
-    """Plot the latest numerical samples on Tk's main thread."""
-
-    def __init__(self, parent):
-        self.samples = deque(maxlen=PLOT_MAX_SAMPLES)
-        self.canvas = tk.Canvas(parent, height=254, background='#ffffff',
-                                highlightthickness=1, highlightbackground='#bdc7d4',
-                                takefocus=False)
-        self.canvas.pack(fill='both', expand=True)
-        self.canvas.bind('<Configure>', self.redraw)
-
-    def add_sample(self, received_at, connection_id, sample):
-        _, servo, forward, turn, _ = sample
-        self.samples.append((received_at, connection_id, servo, forward, turn))
-        cutoff = received_at - PLOT_WINDOW_SECONDS
-        while self.samples[0][0] < cutoff:
-            self.samples.popleft()
-
-    def draw_panel(self, left, right, top, bottom, ticks, traces, end):
-        canvas = self.canvas
-        low, high = ticks[0], ticks[-1]
-        width = right - left
-        height = bottom - top
-
-        for value in ticks:
-            y = bottom - (value - low) * height / (high - low)
-            canvas.create_line(left, y, right, y, fill='#dbe3ec')
-            canvas.create_text(left - 7, y, text=str(value), anchor='e', fill='#334155')
-        for age in range(PLOT_WINDOW_SECONDS, -1, -10):
-            x = right - age * width / PLOT_WINDOW_SECONDS
-            canvas.create_line(x, top, x, bottom, fill='#dbe3ec')
-            canvas.create_text(x, bottom + 10, text=f'{-age} s', fill='#334155')
-
-        for field, color, dash in traces:
-            points = []
-            previous_time = None
-            previous_connection = None
-            for sample in self.samples:
-                received_at, connection_id = sample[:2]
-                if (previous_time is not None
-                        and (connection_id != previous_connection
-                             or received_at - previous_time > PLOT_GAP_SECONDS)):
-                    self.draw_trace(points, color, dash)
-                    points = []
-                x = right - (end - received_at) * width / PLOT_WINDOW_SECONDS
-                y = bottom - (sample[field] - low) * height / (high - low)
-                points.extend((x, y))
-                previous_time, previous_connection = received_at, connection_id
-            self.draw_trace(points, color, dash)
-
-    def draw_trace(self, points, color, dash):
-        if len(points) == 2:
-            x, y = points
-            self.canvas.create_oval(x - 2, y - 2, x + 2, y + 2, fill=color, outline='')
-        elif points:
-            self.canvas.create_line(*points, fill=color, width=2, dash=dash)
-
-    def redraw(self, event=None):
-        canvas = self.canvas
-        right = canvas.winfo_width() - 24
-        left = 51
-        if right - left < 160:
-            return
-
-        canvas.delete('all')
-        extra_height = max(0, canvas.winfo_height() - 256)
-        servo_extra = extra_height // 2
-        end = self.samples[-1][0] if self.samples else 0
-        servo_color, forward_color, turn_color = '#6b36a8', '#1559ae', '#a54b0c'
-
-        servo_label = 'Servo setpoint (°)'
-        forward_label = 'Forward'
-        turn_label = 'Turn'
-        if self.samples:
-            _, _, servo, forward, turn = self.samples[-1]
-            servo_label = f'Servo setpoint · {servo}°'
-            forward_label = f'Forward {forward:+d}%'
-            turn_label = f'Turn {turn:+d}%'
-
-        canvas.create_text(left, 12, text=servo_label, anchor='w',
-                           fill=servo_color, font=('TkDefaultFont', 10, 'bold'))
-        self.draw_panel(left, right, 29, 101 + servo_extra, (0, 90, 180), ((2, servo_color, ()),), end)
-
-        canvas.create_text(left, 132 + servo_extra, text='Drive commands (%)', anchor='w',
-                           fill='#182538', font=('TkDefaultFont', 10, 'bold'))
-        legend_y = 151 + servo_extra
-        canvas.create_line(left, legend_y, left + 21, legend_y, width=2, fill=forward_color)
-        canvas.create_text(left + 27, legend_y, text=forward_label, anchor='w', fill=forward_color)
-        canvas.create_line(left + 128, legend_y, left + 149, legend_y, width=2, fill=turn_color, dash=(5, 3))
-        canvas.create_text(left + 155, legend_y, text=turn_label, anchor='w', fill=turn_color)
-        self.draw_panel(left, right, 170 + servo_extra, 233 + extra_height, (-100, 0, 100),
-                        ((3, forward_color, ()), (4, turn_color, (5, 3))), end)
 
 
 class Controller:
@@ -185,10 +28,7 @@ class Controller:
         self.accept_keys = False
         self.closing = False
         self.connection_id = 0
-        self.csv_file = None
-        self.csv_writer = None
-        self.recording_started = None
-        self.sample_count = 0
+        self.recorder = CsvRecorder()
         self.recording_status = tk.StringVar(value='CSV recording off')
         self.status = tk.StringVar(value='Click Scan to discover robots')
         tk.Label(self.root, text='Wellington XRP Controller',
@@ -292,14 +132,7 @@ class Controller:
         self.status.set('Scanning...')
         self.robot_list.delete(0, tk.END)
         self.devices.clear()
-        def work():
-            try:
-                devices = asyncio.run(BleakScanner.discover(timeout=6))
-                found = [(d.name, d) for d in devices if d.name and d.name.startswith(PREFIX)]
-                self.events.put(('scan', found))
-            except Exception as exc:
-                self.events.put(('status', 'Scan error: ' + str(exc)))
-        threading.Thread(target=work, daemon=True).start()
+        threading.Thread(target=scan_robots, args=(self.events,), daemon=True).start()
 
     def connect(self):
         selection = self.robot_list.curselection()
@@ -315,62 +148,15 @@ class Controller:
         self.disconnect.clear()
         self.connection_id += 1
         self.worker = threading.Thread(
-            target=self.run_connection, args=(device, self.connection_id), daemon=True
+            target=run_connection,
+            args=(device, self.connection_id, self.get_command, self.disconnect, self.events),
+            daemon=True
         )
         self.worker.start()
 
-    def run_connection(self, device, connection_id):
-        asyncio.run(self.ble_loop(device, connection_id))
-
-    async def ble_loop(self, device, connection_id=0):
-        receiver = TelemetryReceiver()
-
-        def on_telemetry(_characteristic, packet):
-            message = receiver.receive(packet)
-            if message is None:
-                return
-            received_at = datetime.now().astimezone()
-            sample = parse_sample(message)
-            if sample is not None:
-                self.events.put(('sample', (
-                    time.monotonic(), received_at.isoformat(timespec='milliseconds'),
-                    str(device), connection_id, sample
-                )))
-            else:
-                stamp = received_at.strftime('%H:%M:%S.%f')[:-3]
-                self.events.put(('telemetry', (stamp, message)))
-
-        status = 'Disconnected'
-        try:
-            self.events.put(('status', 'Connecting to ' + device.name + '...'))
-            async with BleakClient(device) as client:
-                if self.disconnect.is_set():
-                    return
-                await client.start_notify(TELEMETRY_UUID, on_telemetry)
-                if self.disconnect.is_set():
-                    return
-                command = client.services.get_characteristic(UUID)
-                if command is None:
-                    raise RuntimeError('Robot command characteristic is missing')
-                self.events.put(('ready', 'Connected: ' + device.name))
-                while client.is_connected and not self.disconnect.is_set():
-                    with self.lock:
-                        packet = ','.join(sorted(self.pressed)).encode('ascii')
-                    if len(packet) > min(128, command.max_write_without_response_size):
-                        packet = b'space'
-                    await asyncio.wait_for(
-                        client.write_gatt_char(command, packet, response=False), timeout=1
-                    )
-                    await asyncio.sleep(SEND_INTERVAL)
-                if client.is_connected:
-                    await asyncio.wait_for(
-                        client.write_gatt_char(command, b'', response=False), timeout=1
-                    )
-        except Exception as exc:
-            if not self.disconnect.is_set():
-                status = 'Connection error: ' + (str(exc) or type(exc).__name__)
-        finally:
-            self.events.put(('disconnected', status))
+    def get_command(self):
+        with self.lock:
+            return ','.join(sorted(self.pressed)).encode('ascii')
 
     def stop(self):
         self.accept_keys = False
@@ -378,7 +164,7 @@ class Controller:
         self.disconnect.set()
 
     def toggle_recording(self):
-        if self.csv_file is not None:
+        if self.recorder.active:
             self.stop_recording()
             return
 
@@ -392,44 +178,31 @@ class Controller:
             return
 
         try:
-            self.csv_file = open(path, 'w', encoding='utf-8', newline='')
-            self.csv_writer = csv.writer(self.csv_file)
-            self.csv_writer.writerow(CSV_COLUMNS)
-            self.csv_file.flush()
+            self.recorder.start(path)
         except OSError as exc:
             self.stop_recording('CSV error: ' + str(exc))
             return
 
-        self.recording_started = time.monotonic()
-        self.sample_count = 0
         self.record_button.config(text='Stop Recording')
         self.recording_status.set('Recording CSV · 0 samples')
 
-    def record_sample(self, received_mono, received_at, robot, connection_id, sample):
-        if self.csv_writer is None or received_mono < self.recording_started:
-            return
-        elapsed = received_mono - self.recording_started
+    def record_sample(self, *sample_event):
         try:
-            self.csv_writer.writerow((format(elapsed, '.3f'), received_at, robot, connection_id, *sample))
-            self.csv_file.flush()
+            if self.recorder.record(*sample_event):
+                self.recording_status.set(
+                    'Recording CSV · {} samples'.format(self.recorder.sample_count)
+                )
         except OSError as exc:
             self.stop_recording('CSV error: ' + str(exc))
-            return
-        self.sample_count += 1
-        self.recording_status.set('Recording CSV · {} samples'.format(self.sample_count))
 
     def stop_recording(self, status=None):
-        if self.csv_file is not None:
-            try:
-                self.csv_file.close()
-            except OSError as exc:
-                if status is None:
-                    status = 'CSV error: ' + str(exc)
-        self.csv_file = None
-        self.csv_writer = None
-        self.recording_started = None
+        try:
+            self.recorder.close()
+        except OSError as exc:
+            if status is None:
+                status = 'CSV error: ' + str(exc)
         self.record_button.config(text='Record CSV…')
-        self.recording_status.set(status or 'CSV closed · {} samples'.format(self.sample_count))
+        self.recording_status.set(status or 'CSV closed · {} samples'.format(self.recorder.sample_count))
 
     def append_telemetry(self, stamp, message):
         follow = self.console.yview()[1] >= 1.0
@@ -485,7 +258,7 @@ class Controller:
             return
         self.closing = True
         self.stop()
-        if self.csv_file is not None:
+        if self.recorder.active:
             self.stop_recording()
         self.root.withdraw()
         self.finish_close(20)
