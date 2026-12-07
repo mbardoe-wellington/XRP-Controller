@@ -2,7 +2,7 @@
 
 The Wellington XRP Driver Station connects a laptop to a SparkFun XRP over Bluetooth Low Energy (BLE). Use it to drive the robot with the keyboard, inspect live measurements, tune parameters declared by a robot program, and record experiment data to CSV.
 
-**Writing an XRP program?** Start with the [Wellington XRP Python API guide](wellington_xrp_api.md). It covers keyboard input, telemetry, tunable parameters, and a complete motor-free example.
+**Writing an XRP program?** Start with the [Wellington XRP Python API guide](docs/wellington_xrp_api.md). It covers keyboard input, telemetry, tunable parameters, and a complete motor-free example.
 
 ## Requirements
 
@@ -20,10 +20,10 @@ On macOS, use `python3` if that is how you launch Python.
 
 ## Set up the XRP
 
-1. In Thonny, copy the contents of [`On_XRP/lib`](On_XRP/lib) into `/lib` on the **robot**. Keep the `wellington_xrp` folder directly under `/lib`, alongside the `wireless_keyboard.py` compatibility module.
+1. In Thonny, copy the contents of [`On_XRP/lib`](robot/lib) into `/lib` on the **robot**. Keep the `wellington_xrp` folder directly under `/lib`, alongside the `wireless_keyboard.py` compatibility module.
 2. Copy the robot program you want to run to the robot's filesystem root. Keep a backup of its existing `main.py`. Stop any running robot program before launching a different one from Thonny.
 3. Give each robot a unique advertised name beginning with `Wellington-XRP-`. Names can use up to 26 UTF-8 bytes.
-4. For a first connection test, run the motor-free example in the [API guide](wellington_xrp_api.md#complete-example-you-can-run-without-motors). For a powered program, raise the wheels before testing the controls.
+4. For a first connection test, run the motor-free example in the [API guide](docs/wellington_xrp_api.md#complete-example-you-can-run-without-motors). For a powered program, raise the wheels before testing the controls.
 
 New robot programs can import directly from the library:
 
@@ -54,7 +54,7 @@ Click **Scan**, select the intended robot, and click **Connect**. Click the driv
 
 ## One-meter experiment
 
-Run [`On_XRP/one_meter.py`](On_XRP/one_meter.py) in Thonny with the regular driving program stopped. Set `CALIBRATION_ONLY = True` before the first run. Press **R** to zero the readings, roll the XRP straight over a measured meter, and check both wheel distances.
+Run [`On_XRP/one_meter.py`](examples/one_meter.py) in Thonny with the regular driving program stopped. Set `CALIBRATION_ONLY = True` before the first run. Press **R** to zero the readings, roll the XRP straight over a measured meter, and check both wheel distances.
 
 For a supervised powered trial, set `CALIBRATION_ONLY = False`, restart the experiment, and connect from the laptop in `--communication-demo` mode. With the laptop window in focus, **Enter** starts one trial and **Space** cuts effort. The distance controller can reverse after overshooting and the trial ends when the XRP settles near 100 cm or reaches the independent time limit.
 
