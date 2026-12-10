@@ -1,5 +1,6 @@
 """Laptop Bluetooth discovery and command/telemetry exchange with the XRP."""
 import asyncio
+import threading
 import time
 from datetime import datetime
 
@@ -15,17 +16,41 @@ PREFIX = 'Wellington-XRP-'
 SEND_INTERVAL = 0.05
 
 
-def scan_robots(events):
+class BluetoothWorker:
+    """Keep the scanner and its devices on one asyncio loop for the app lifetime."""
+
+    def __init__(self):
+        self.loop = asyncio.new_event_loop()
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+
+    def run(self):
+        asyncio.set_event_loop(self.loop)
+        try:
+            self.loop.run_forever()
+        finally:
+            tasks = asyncio.all_tasks(self.loop)
+            for task in tasks:
+                task.cancel()
+            if tasks:
+                self.loop.run_until_complete(asyncio.gather(*tasks, return_exceptions=True))
+            self.loop.run_until_complete(self.loop.shutdown_asyncgens())
+            self.loop.close()
+
+    def submit(self, coroutine):
+        return asyncio.run_coroutine_threadsafe(coroutine, self.loop)
+
+    def close(self):
+        self.loop.call_soon_threadsafe(self.loop.stop)
+
+
+async def scan_robots(events):
     try:
-        devices = asyncio.run(BleakScanner.discover(timeout=6))
+        devices = await BleakScanner.discover(timeout=6)
         found = [(d.name, d) for d in devices if d.name and d.name.startswith(PREFIX)]
         events.put(('scan', found))
     except Exception as exc:
         events.put(('status', 'Scan error: ' + str(exc)))
-
-
-def run_connection(device, connection_id, get_command, disconnect, events):
-    asyncio.run(ble_loop(device, connection_id, get_command, disconnect, events))
 
 
 async def ble_loop(device, connection_id, get_command, disconnect, events):

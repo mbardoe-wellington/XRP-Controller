@@ -184,6 +184,44 @@ class CommunicationTests(unittest.TestCase):
         self.assertIsNone(receiver.receive(struct.pack('<HBB', 0, 0, 1) + b'D1:\xff'))
         self.assertEqual(parse_sample('S1,200,43,-32,0,15'), (200, 43, -32, 0, 15))
 
+    def test_discovered_device_keeps_its_event_loop_on_reconnect(self):
+        import asyncio
+        ble = import_module('xrp_ble')
+        events = queue.Queue()
+        stop = threading.Event()
+        stop.set()  # Only exercise client entry and exit.
+        owners = []
+
+        class Scanner:
+            @staticmethod
+            async def discover(timeout):
+                return [SimpleNamespace(name='Wellington-XRP-Test', loop=asyncio.get_running_loop())]
+
+        class Client:
+            def __init__(self, device):
+                self.device = device
+
+            async def __aenter__(self):
+                owners.append((self.device.loop, asyncio.get_running_loop()))
+                return self
+
+            async def __aexit__(self, *args):
+                pass
+
+        worker = ble.BluetoothWorker()
+        try:
+            with patch.object(ble, 'BleakScanner', Scanner), patch.object(ble, 'BleakClient', Client):
+                worker.submit(ble.scan_robots(events)).result(timeout=5)
+                _, found = events.get_nowait()
+                device = found[0][1]
+                for session in (1, 2):
+                    worker.submit(ble.ble_loop(device, session, bytes, stop, events)).result(timeout=5)
+            self.assertEqual(owners, [(worker.loop, worker.loop)] * 2)
+        finally:
+            worker.close()
+            worker.thread.join(timeout=5)
+        self.assertFalse(worker.thread.is_alive())
+
     def test_robot_notifications_create_laptop_events_and_stop_packet(self):
         laptop_ble = import_module('xrp_ble')
         events = queue.Queue()

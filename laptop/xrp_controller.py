@@ -6,7 +6,7 @@ import tkinter as tk
 from tkinter import filedialog
 from tkinter.scrolledtext import ScrolledText
 
-from xrp_ble import run_connection, scan_robots
+from xrp_ble import BluetoothWorker, ble_loop, scan_robots
 from xrp_channels import ChannelTable
 from xrp_tuning import TuningPanel
 from xrp_plot import LiveTelemetryPlot
@@ -27,6 +27,8 @@ class Controller:
         self.lock = threading.Lock()
         self.events = queue.Queue()
         self.devices = {}
+        self.bluetooth = BluetoothWorker()
+        self.scan_task = None
         self.worker = None
         self.disconnect = threading.Event()
         self.accept_keys = False
@@ -172,13 +174,15 @@ class Controller:
             self.pressed.clear()
 
     def scan(self):
-        if self.worker and self.worker.is_alive():
+        if self.worker and not self.worker.done():
             self.status.set('Disconnect before scanning')
+            return
+        if self.scan_task and not self.scan_task.done():
             return
         self.status.set('Scanning...')
         self.robot_list.delete(0, tk.END)
         self.devices.clear()
-        threading.Thread(target=scan_robots, args=(self.events,), daemon=True).start()
+        self.scan_task = self.bluetooth.submit(scan_robots(self.events))
 
     def connect_clicked_robot(self, event):
         row = self.robot_list.nearest(event.y)
@@ -195,7 +199,7 @@ class Controller:
         if not selection:
             self.status.set('Select a robot first')
             return
-        if self.worker and self.worker.is_alive():
+        if self.worker and not self.worker.done():
             self.status.set('Already connecting or connected')
             return
         name = self.robot_list.get(selection[0])
@@ -208,12 +212,9 @@ class Controller:
         if self.channel_table is not None:
             self.channel_table.reset()
             self.update_save_controls(show_selection=True)
-        self.worker = threading.Thread(
-            target=run_connection,
-            args=(device, self.connection_id, self.get_command, self.disconnect, self.events),
-            daemon=True
-        )
-        self.worker.start()
+        self.worker = self.bluetooth.submit(ble_loop(
+            device, self.connection_id, self.get_command, self.disconnect, self.events
+        ))
 
     def set_tuning_command(self, token):
         with self.lock:
@@ -403,9 +404,10 @@ class Controller:
         self.finish_close(20)
 
     def finish_close(self, checks_left):
-        if checks_left and self.worker and self.worker.is_alive():
+        if checks_left and self.worker and not self.worker.done():
             self.root.after(50, self.finish_close, checks_left - 1)
         else:
+            self.bluetooth.close()
             self.root.destroy()
 
 if __name__ == '__main__':
