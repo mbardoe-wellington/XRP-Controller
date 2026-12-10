@@ -1,0 +1,45 @@
+# XRP examples
+
+Work through the numbered programs in order. The first examples introduce one API at a time. The last three use the same measured-distance trial so you can compare controller behavior.
+
+## Installation
+
+1. Install the laptop dependencies from the repository root with `python -m pip install -r requirements.txt`. Use a Python installation that includes Tkinter. Set up Thonny for the XRP's MicroPython interpreter.
+2. In Thonny, copy [robot/wellington_xrp](../robot/wellington_xrp) to `/lib/wellington_xrp` on the XRP, preserving the files inside the folder. These examples import directly from `wellington_xrp`. The board also needs the XRP firmware and XRPLib.
+3. Copy the example you want to run to the root of the XRP. For examples 06–08, also copy [one_meter.py](one_meter.py) to the same directory. Stop the current robot program before running the example in Thonny. Keep the normal `main.py` for regular driving.
+4. On the laptop, run `python driver_station.py` from the repository root. Click **Scan**, select the robot, and click **Connect**. Click the driver station before pressing keys. For classroom use, give each robot a distinct `Wellington-XRP-` name within the 26 UTF-8 byte limit.
+
+Use the [Wellington XRP API guide](../docs/wellington_xrp_api.md) for the keyboard, telemetry, and tuning APIs.
+
+## Choose an example
+
+| Program | What to try | XRP dependencies |
+|---|---|---|
+| [01 Numerical telemetry](01_numerical_telemetry.py) | **Primary dashboard demo.** Overlay sine and cosine, graph the counter or simulated sensor, and use W+A to observe `key_mask = 3`. Change **Signal scale** from the tuning panel. Record a CSV with a measurement and the tunable parameter. The program never initializes motors. | Wellington library, MicroPython math |
+| [02 Servo control](02_servo_control.py) | Tap **Q** or **E** to change the servo setpoint one step. **Space** releases servo torque. Support the linkage if it could fall when torque is released. | Wellington library, XRPLib servo API, servo on port 1 |
+| [03 Text telemetry](03_text_telemetry.py) | Press **Enter** and look for the response in the text console. | Wellington library |
+| [04 Keyboard drive](04_keyboard_drive.py) | Hold **WASD**. Try W+A, then release all keys or press **Space**. The program waits for neutral drive keys before arming. | Wellington library, XRPLib drivetrain, drive motors |
+| [05 Encoder telemetry](05_encoder_telemetry.py) | Press **R** to zero both wheel readings, then roll the XRP by hand over a measured distance. Compare the left, right, and mean encoder distances in centimeters. Motor effort stays at zero. | Wellington library, XRPLib drivetrain, wheel encoders |
+| [06 One meter: bang-bang](06_one_meter_bang_bang.py) | Compare a fixed signed drive effort with the changing effort of the next two examples. | Wellington library, XRPLib drivetrain and PID, [one_meter.py](one_meter.py) |
+| [07 One meter: P](07_one_meter_p.py) | Compare remaining distance and drive effort. The distance controller uses proportional gain, with integral and derivative gains at zero. | Same as 06 |
+| [08 One meter: PD](08_one_meter_pd.py) | Repeat the P trial with a derivative gain. Compare overshoot and settling on the same floor. | Same as 06 |
+
+## Compare one-meter runs
+
+The numbered experiments start in calibration mode. In that mode press **R** to zero the readings and roll the robot by hand. After checking the encoder signs and distances, change `CALIBRATION_ONLY` to `False` in the numbered example and rerun it. Raise the wheels for the first powered check. With a clear floor and a way to cut motor power, press **Enter** to start one trial. **Space**, stale keyboard packets, and the six-second trial limit cut motor effort. Releasing Enter does not cancel an active trial. After a stop, release Enter before attempting another run.
+
+The three controllers share the trial loop, launch ramp, effort cap, and wheel-distance steering correction. They permit signed correction outside the target tolerance and coast within it. Use the same robot, surface, direction, and starting line for comparisons. Encoder-estimated distance can differ from actual travel whenever the wheels slip.
+
+Save the same columns for every run:
+
+- `target_cm`, `distance_cm`, `error_cm`, `left_cm`, `right_cm`, and `wheel_error_cm`
+- `motor_effort`, `left_effort`, and `right_effort`
+- `trial_state` for calibration (0), ready (1), driving (2), settled (3), Space (4), timeout (6), or link loss (7)
+- `trial_can_start` for the current start interlock state
+
+CSV already includes the XRP sample timestamp. Start a separate file for each controller and label it with the controller type. The numbered examples set their gains in source so each experiment starts from repeatable defaults. The dashboard tuning sample is example 01.
+
+## Test and deployment status
+
+From the repository root, use `python -m unittest discover -s tests -v`. The automated tests simulate the robot, clock, and BLE link. Physical checks still include servo travel, encoder direction and calibration, stop timing, and controller behavior on the floor.
+

@@ -16,7 +16,7 @@ CONSOLE_MAX_LINES = 1000
 
 
 class Controller:
-    def __init__(self, communication_demo=False):
+    def __init__(self, communication_demo=True):
         self.root = tk.Tk()
         self.root.title('Wellington XRP Controller')
         self.root.geometry('980x550')
@@ -55,6 +55,7 @@ class Controller:
         status_label.pack(fill='x', anchor='w', pady=(2, 6))
         status_label.bind('<Configure>', lambda event: status_label.config(wraplength=event.width))
         self.robot_list = tk.Listbox(connection_panel, height=4, exportselection=False)
+        self.robot_list.bind('<Double-Button-1>', self.connect_clicked_robot)
         self.robot_list.pack(fill='x')
         bar = tk.Frame(connection_panel)
         bar.pack(fill='x', pady=6)
@@ -84,6 +85,11 @@ class Controller:
         else:
             self.build_telemetry_panel(data_panel)
 
+        if self.tuning_panel is not None:
+            # Widget bindings run before ttk's default Space-to-invoke binding.
+            button = self.tuning_panel.apply_button
+            button.bind('<KeyPress-space>', self.apply_space_down)
+            button.bind('<KeyRelease-space>', self.apply_space_up)
         self.root.bind_all('<KeyPress>', self.key_down)
         self.root.bind_all('<KeyRelease>', self.key_up)
         self.root.bind('<FocusOut>', self.focus_lost)
@@ -116,6 +122,14 @@ class Controller:
                    'return':'enter', 'escape':'esc', 'prior':'pageup', 'next':'pagedown'}
         k = aliases.get(k, k)
         return k if len(k) <= 16 and k.isascii() and k.replace('_', '').isalnum() else None
+
+    def apply_space_down(self, event):
+        self.key_down(event)
+        return 'break'
+
+    def apply_space_up(self, event):
+        self.key_up(event)
+        return 'break'
 
     def key_down(self, event):
         if not self.accept_keys:
@@ -165,6 +179,16 @@ class Controller:
         self.robot_list.delete(0, tk.END)
         self.devices.clear()
         threading.Thread(target=scan_robots, args=(self.events,), daemon=True).start()
+
+    def connect_clicked_robot(self, event):
+        row = self.robot_list.nearest(event.y)
+        if row >= 0:
+            bounds = self.robot_list.bbox(row)
+            if bounds and bounds[1] <= event.y < bounds[1] + bounds[3]:
+                self.robot_list.selection_clear(0, tk.END)
+                self.robot_list.selection_set(row)
+                self.connect()
+        return 'break'
 
     def connect(self):
         selection = self.robot_list.curselection()
@@ -386,7 +410,11 @@ class Controller:
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Wellington XRP Controller')
-    parser.add_argument('--communication-demo', action='store_true',
-                        help='show live named data channels in place of graphs and CSV controls')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--legacy', dest='communication_demo', action='store_false',
+                       help='use the original fixed-format telemetry dashboard')
+    modes.add_argument('--communication-demo', dest='communication_demo', action='store_true',
+                       help=argparse.SUPPRESS)
+    parser.set_defaults(communication_demo=True)
     args = parser.parse_args()
     Controller(communication_demo=args.communication_demo).root.mainloop()

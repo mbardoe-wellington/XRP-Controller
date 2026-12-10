@@ -4,8 +4,3 @@
 # Bluetooth Low Energy communication
 bleak
 
-# Live telemetry graphs and visualization
-matplotlib
-
-# Numerical data processing
-numpy

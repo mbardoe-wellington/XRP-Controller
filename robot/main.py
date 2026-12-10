@@ -5,7 +5,7 @@ import time
 from XRPLib.board import Board
 from XRPLib.differential_drive import DifferentialDrive
 from XRPLib.servo import Servo
-from wireless_keyboard_backup import WirelessKeyboard
+from wellington_xrp import WirelessKeyboard
 
 # Hardware
 keyboard = WirelessKeyboard(

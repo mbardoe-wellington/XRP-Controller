@@ -1,7 +1,7 @@
 """Save to XRP as main.py only after testing manually with wheels raised."""
 import time
 from XRPLib.differential_drive import DifferentialDrive
-from wireless_keyboard_backup import WirelessKeyboard
+from wellington_xrp import WirelessKeyboard
 
 keyboard = WirelessKeyboard(name='Wellington-XRP-01')
 drive = DifferentialDrive.get_default_differential_drive()
