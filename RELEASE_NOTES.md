@@ -1,4 +1,4 @@
-# Wellington XRP Driver Station v0.1.0
+# Wellington XRP Driver Station v0.1.2
 
 ## Tested configuration
 
@@ -20,4 +20,11 @@
   `01_numerical_telemetry.py`, displayed live sine and cosine readings, and
   applied a Signal scale change that changed the amplitude of both waves.
 - Automated tests from the extracted release ZIP: Pending.
-- First connection and CSV recording from the extracted release ZIP: Pending.
+- First connection and CSV recording from the extracted release ZIP: Done.
+
+Changelog:
+
+12/10/2026
+- updated `xrp_ble.py` and `xrp_controller.py` to work on a mac with slightly different 
+  approach to `asyncio`.
+- changed drivers station to show the current version number.

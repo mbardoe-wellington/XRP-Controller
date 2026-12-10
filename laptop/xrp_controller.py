@@ -12,6 +12,7 @@ from xrp_tuning import TuningPanel
 from xrp_plot import LiveTelemetryPlot
 from xrp_telemetry import CsvRecorder, NamedCsvRecorder
 
+APP_VERSION = '0.1.2'
 CONSOLE_MAX_LINES = 1000
 
 
@@ -39,8 +40,11 @@ class Controller:
         self.recording_status = tk.StringVar(value='CSV recording off')
         self.include_parameters = tk.BooleanVar(value=True)
         self.status = tk.StringVar(value='Click Scan to discover robots')
-        tk.Label(self.root, text='Wellington XRP Controller',
-                 font=('Arial', 17, 'bold')).pack(anchor='w', padx=16, pady=(12, 8))
+        header = tk.Frame(self.root)
+        header.pack(fill='x', padx=16, pady=(12, 8))
+        tk.Label(header, text='Wellington XRP Controller',
+                 font=('Arial', 17, 'bold')).pack(side='left')
+        tk.Label(header, text=f'v{APP_VERSION}', font='TkSmallCaptionFont').pack(side='right')
 
         columns = tk.Frame(self.root)
         columns.pack(fill='both', expand=True, padx=16, pady=(0, 16))
