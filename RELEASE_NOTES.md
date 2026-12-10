@@ -22,7 +22,7 @@
 - Automated tests from the extracted release ZIP: Pending.
 - First connection and CSV recording from the extracted release ZIP: Done.
 
-Changelog:
+## Changelog:
 
 12/10/2026
 - updated `xrp_ble.py` and `xrp_controller.py` to work on a mac with slightly different 
