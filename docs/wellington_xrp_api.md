@@ -124,6 +124,6 @@ while True:
     time.sleep_ms(20)
 ```
 
-Run this file in Thonny. On the laptop, start the driver station with `--communication-demo`, scan for **Wellington-XRP-Example**, and connect. Select `distance_cm` in the channel table, press Enter a few times with the driver station in focus, then change **Centimeters per step** and observe the updated distance. This example recalculates the simulated distance from the total step count and the current step size.
+Run this file in Thonny. On the laptop, run `python driver_station.py` from the repository root, scan for **Wellington-XRP-Example**, and connect. Select `distance_cm` in the channel table, press Enter a few times with the driver station in focus, then change **Centimeters per step** and observe the updated distance. This example recalculates the simulated distance from the total step count and the current step size.
 
 `TelemetryTransmitter` in `wellington_xrp.telemetry` is an internal implementation class. Robot programs use the telemetry methods on `WirelessKeyboard`.

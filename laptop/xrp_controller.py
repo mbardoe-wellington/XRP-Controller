@@ -6,17 +6,18 @@ import tkinter as tk
 from tkinter import filedialog
 from tkinter.scrolledtext import ScrolledText
 
-from xrp_ble import run_connection, scan_robots
+from xrp_ble import BluetoothWorker, ble_loop, scan_robots
 from xrp_channels import ChannelTable
 from xrp_tuning import TuningPanel
 from xrp_plot import LiveTelemetryPlot
 from xrp_telemetry import CsvRecorder, NamedCsvRecorder
 
+APP_VERSION = '0.1.2'
 CONSOLE_MAX_LINES = 1000
 
 
 class Controller:
-    def __init__(self, communication_demo=False):
+    def __init__(self, communication_demo=True):
         self.root = tk.Tk()
         self.root.title('Wellington XRP Controller')
         self.root.geometry('980x550')
@@ -27,6 +28,8 @@ class Controller:
         self.lock = threading.Lock()
         self.events = queue.Queue()
         self.devices = {}
+        self.bluetooth = BluetoothWorker()
+        self.scan_task = None
         self.worker = None
         self.disconnect = threading.Event()
         self.accept_keys = False
@@ -37,8 +40,11 @@ class Controller:
         self.recording_status = tk.StringVar(value='CSV recording off')
         self.include_parameters = tk.BooleanVar(value=True)
         self.status = tk.StringVar(value='Click Scan to discover robots')
-        tk.Label(self.root, text='Wellington XRP Controller',
-                 font=('Arial', 17, 'bold')).pack(anchor='w', padx=16, pady=(12, 8))
+        header = tk.Frame(self.root)
+        header.pack(fill='x', padx=16, pady=(12, 8))
+        tk.Label(header, text='Wellington XRP Controller',
+                 font=('Arial', 17, 'bold')).pack(side='left')
+        tk.Label(header, text=f'v{APP_VERSION}', font='TkSmallCaptionFont').pack(side='right')
 
         columns = tk.Frame(self.root)
         columns.pack(fill='both', expand=True, padx=16, pady=(0, 16))
@@ -55,6 +61,7 @@ class Controller:
         status_label.pack(fill='x', anchor='w', pady=(2, 6))
         status_label.bind('<Configure>', lambda event: status_label.config(wraplength=event.width))
         self.robot_list = tk.Listbox(connection_panel, height=4, exportselection=False)
+        self.robot_list.bind('<Double-Button-1>', self.connect_clicked_robot)
         self.robot_list.pack(fill='x')
         bar = tk.Frame(connection_panel)
         bar.pack(fill='x', pady=6)
@@ -84,6 +91,11 @@ class Controller:
         else:
             self.build_telemetry_panel(data_panel)
 
+        if self.tuning_panel is not None:
+            # Widget bindings run before ttk's default Space-to-invoke binding.
+            button = self.tuning_panel.apply_button
+            button.bind('<KeyPress-space>', self.apply_space_down)
+            button.bind('<KeyRelease-space>', self.apply_space_up)
         self.root.bind_all('<KeyPress>', self.key_down)
         self.root.bind_all('<KeyRelease>', self.key_up)
         self.root.bind('<FocusOut>', self.focus_lost)
@@ -116,6 +128,14 @@ class Controller:
                    'return':'enter', 'escape':'esc', 'prior':'pageup', 'next':'pagedown'}
         k = aliases.get(k, k)
         return k if len(k) <= 16 and k.isascii() and k.replace('_', '').isalnum() else None
+
+    def apply_space_down(self, event):
+        self.key_down(event)
+        return 'break'
+
+    def apply_space_up(self, event):
+        self.key_up(event)
+        return 'break'
 
     def key_down(self, event):
         if not self.accept_keys:
@@ -158,20 +178,32 @@ class Controller:
             self.pressed.clear()
 
     def scan(self):
-        if self.worker and self.worker.is_alive():
+        if self.worker and not self.worker.done():
             self.status.set('Disconnect before scanning')
+            return
+        if self.scan_task and not self.scan_task.done():
             return
         self.status.set('Scanning...')
         self.robot_list.delete(0, tk.END)
         self.devices.clear()
-        threading.Thread(target=scan_robots, args=(self.events,), daemon=True).start()
+        self.scan_task = self.bluetooth.submit(scan_robots(self.events))
+
+    def connect_clicked_robot(self, event):
+        row = self.robot_list.nearest(event.y)
+        if row >= 0:
+            bounds = self.robot_list.bbox(row)
+            if bounds and bounds[1] <= event.y < bounds[1] + bounds[3]:
+                self.robot_list.selection_clear(0, tk.END)
+                self.robot_list.selection_set(row)
+                self.connect()
+        return 'break'
 
     def connect(self):
         selection = self.robot_list.curselection()
         if not selection:
             self.status.set('Select a robot first')
             return
-        if self.worker and self.worker.is_alive():
+        if self.worker and not self.worker.done():
             self.status.set('Already connecting or connected')
             return
         name = self.robot_list.get(selection[0])
@@ -184,12 +216,9 @@ class Controller:
         if self.channel_table is not None:
             self.channel_table.reset()
             self.update_save_controls(show_selection=True)
-        self.worker = threading.Thread(
-            target=run_connection,
-            args=(device, self.connection_id, self.get_command, self.disconnect, self.events),
-            daemon=True
-        )
-        self.worker.start()
+        self.worker = self.bluetooth.submit(ble_loop(
+            device, self.connection_id, self.get_command, self.disconnect, self.events
+        ))
 
     def set_tuning_command(self, token):
         with self.lock:
@@ -379,14 +408,19 @@ class Controller:
         self.finish_close(20)
 
     def finish_close(self, checks_left):
-        if checks_left and self.worker and self.worker.is_alive():
+        if checks_left and self.worker and not self.worker.done():
             self.root.after(50, self.finish_close, checks_left - 1)
         else:
+            self.bluetooth.close()
             self.root.destroy()
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Wellington XRP Controller')
-    parser.add_argument('--communication-demo', action='store_true',
-                        help='show live named data channels in place of graphs and CSV controls')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--legacy', dest='communication_demo', action='store_false',
+                       help='use the original fixed-format telemetry dashboard')
+    modes.add_argument('--communication-demo', dest='communication_demo', action='store_true',
+                       help=argparse.SUPPRESS)
+    parser.set_defaults(communication_demo=True)
     args = parser.parse_args()
     Controller(communication_demo=args.communication_demo).root.mainloop()

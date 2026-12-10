@@ -19,7 +19,7 @@ TARGET_CM = 100.0
 LEFT_DISTANCE_SCALE = 1.0
 RIGHT_DISTANCE_SCALE = 1.0
 
-# Starting gains use P control. Tune I and D after checking real runs.
+# Defaults for the standalone experiment. The numbered examples pass their own gains.
 DISTANCE_KP = 0.25
 DISTANCE_KI = 0.0
 DISTANCE_KD = 0.05
@@ -53,43 +53,55 @@ STOP_MESSAGES = {
 }
 
 
-def drive_efforts(distance_output, steering_output, elapsed_ms):
+def drive_efforts(distance_output, steering_output, elapsed_ms, max_effort=MAX_EFFORT):
     """Mix signed distance effort and steering while preserving the effort cap."""
     if distance_output == 0:
         return 0.0, 0.0
 
     # Apply the low-speed effort floor in either direction, then ramp at launch.
-    ramp_limit = MAX_EFFORT * min(1.0, elapsed_ms / RAMP_MS)
+    ramp_limit = max_effort * min(1.0, elapsed_ms / RAMP_MS)
     magnitude = min(ramp_limit, max(MIN_DRIVE_EFFORT, abs(distance_output)))
     base = -magnitude if distance_output < 0 else magnitude
     trim_limit = min(MAX_STEERING, magnitude * 0.5)
     trim = max(-trim_limit, min(steering_output, trim_limit))
-    left = max(-MAX_EFFORT, min(MAX_EFFORT, base - trim))
-    right = max(-MAX_EFFORT, min(MAX_EFFORT, base + trim))
+    left = max(-max_effort, min(max_effort, base - trim))
+    right = max(-max_effort, min(max_effort, base + trim))
     return left, right
 
 
-def run_experiment():
+def run_experiment(mode='pd', calibration_only=CALIBRATION_ONLY,
+                   distance_kp=DISTANCE_KP, distance_kd=DISTANCE_KD,
+                   max_effort=MAX_EFFORT):
+    """Run the shared experiment with one distance policy and common safety."""
+    if mode not in ('bang_bang', 'p', 'pd'):
+        raise ValueError('Unknown distance controller')
+    if not 0 < max_effort <= MAX_EFFORT:
+        raise ValueError('max_effort must be positive and no greater than MAX_EFFORT')
     drive = DifferentialDrive.get_default_differential_drive()
     drive.set_effort(0, 0)
     try:
         # Coasting at zero allows hand-rolling and makes overshoot observable.
         drive.set_zero_effort_behavior(False)
         keyboard = WirelessKeyboard(name=ROBOT_NAME, timeout_ms=KEYBOARD_TIMEOUT_MS)
-        distance_pid = PID(
-            kp=DISTANCE_KP, ki=DISTANCE_KI, kd=DISTANCE_KD,
-            max_output=MAX_EFFORT, max_integral=DISTANCE_INTEGRAL_LIMIT,
-            tolerance=DISTANCE_TOLERANCE_CM, tolerance_count=SETTLE_UPDATES
-        )
+        # P and PD share XRPLib's PID class. The bang-bang case uses a
+        # fixed command whose sign is set by the remaining distance.
+        distance_pid = None
+        if mode != 'bang_bang':
+            distance_pid = PID(
+                kp=distance_kp, ki=DISTANCE_KI if mode == 'pd' else 0,
+                kd=distance_kd if mode == 'pd' else 0,
+                max_output=max_effort, max_integral=DISTANCE_INTEGRAL_LIMIT,
+            )
         steering_pid = PID(kp=STRAIGHT_KP, max_output=MAX_STEERING)
         left_start = drive.get_left_encoder_position()
         right_start = drive.get_right_encoder_position()
-        state = CALIBRATING if CALIBRATION_ONLY else READY
+        state = CALIBRATING if calibration_only else READY
         started_at = None
         last_sample = None
         was_connected = False
         armed = False
         status = None
+        settled_updates = 0
 
         while True:
             keyboard.update()
@@ -105,14 +117,14 @@ def run_experiment():
             if connected and not was_connected:
                 if state == LINK_LOST:
                     status = STOP_MESSAGES[LINK_LOST] + ' Press Enter when ready.'
-                elif CALIBRATION_ONLY:
+                elif calibration_only:
                     status = 'Calibration: press R to zero, then roll the XRP by hand.'
                 else:
                     status = 'Press Enter to drive. Press Space to stop.'
                 last_sample = None
             was_connected = connected
 
-            if CALIBRATION_ONLY:
+            if calibration_only:
                 if connected and keyboard.just_pressed('r'):
                     left_start = left_position
                     right_start = right_position
@@ -135,8 +147,10 @@ def run_experiment():
                 left_start = left_position
                 right_start = right_position
                 left_cm = right_cm = distance_cm = 0.0
-                distance_pid.clear_history()
+                if distance_pid is not None:
+                    distance_pid.clear_history()
                 steering_pid.clear_history()
+                settled_updates = 0
                 started_at = now
                 state = DRIVING
                 armed = False
@@ -149,13 +163,19 @@ def run_experiment():
             left_effort = right_effort = 0.0
             if started_at is not None:
                 if state == DRIVING:
-                    distance_output = distance_pid.update(distance_error)
-                    if distance_pid.is_done():
-                        state = TARGET_REACHED
-                    elif abs(distance_error) >= DISTANCE_TOLERANCE_CM:
+                    distance_output = (
+                        distance_pid.update(distance_error) if distance_pid is not None
+                        else max_effort if distance_error > 0 else -max_effort
+                    )
+                    if abs(distance_error) < DISTANCE_TOLERANCE_CM:
+                        settled_updates += 1
+                        if settled_updates >= SETTLE_UPDATES:
+                            state = TARGET_REACHED
+                    else:
+                        settled_updates = 0
                         left_effort, right_effort = drive_efforts(
                             distance_output, steering_pid.update(heading_error),
-                            time.ticks_diff(now, started_at)
+                            time.ticks_diff(now, started_at), max_effort
                         )
                     # Coast through the tolerance band. If the robot drifts out,
                     # keep the trial active and let the PID correct the new error.
@@ -183,7 +203,7 @@ def run_experiment():
                         'left_effort': round(left_effort, 3),
                         'right_effort': round(right_effort, 3),
                         'trial_state': state,
-                        'trial_can_start': int(not CALIBRATION_ONLY and armed and started_at is None),
+                        'trial_can_start': int(not calibration_only and armed and started_at is None),
                     })
             time.sleep_ms(CONTROL_INTERVAL_MS)
     finally:
