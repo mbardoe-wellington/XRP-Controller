@@ -39,6 +39,18 @@ Launch `python driver_station.py` normally. In PyCharm, leave **Parameters** emp
 3. Select **Input → Xbox** and press **A**. The A indicator on the diagram should light up even before you connect to an XRP. This checks the controller-to-laptop connection.
 4. In Thonny’s device pane, open `/examples/09_xbox_input.py` and press **F5**. In the driver station, scan and double-click **Wellington-XRP-Xbox**. With the window in focus, hold **A** for a second. The robot’s `xbox_a` reading should show **1**, then return to **0** on release. This checks the full connection while the motors stay idle.
 
+### Diagnose gamepad detection
+
+Select **Input → Xbox**, then open **Gamepad diagnostics**. You can use the panel without connecting to a robot. It shows the Pygame and SDL versions, raw joystick and SDL GameController counts, each device's name and GUID, and live axes, buttons, and hats. Plug or unplug the controller while the panel is open to check detection. Return focus to the main window to drive.
+
+If the panel shows **Raw joystick • no SDL mapping**, Pygame can see the device and read its input. Drive requires an SDL mapping so the left stick and stop button have known bindings. Find a mapping for the displayed GUID, platform, and controller mode in the [SDL GameController database](https://github.com/mdqinc/SDL_GameControllerDB), or create one from the raw values. Pass the mapping line in quotes when launching from Terminal or PowerShell:
+
+```sh
+python driver_station.py --xbox --gamepad-mapping "GUID,Name,SDL bindings"
+```
+
+Replace the quoted text with the actual mapping line. Confirm that the panel reports **Raw joystick • custom mapping • active** and that the stick and A/B/X/Y respond as expected before driving. This launch uses the matching raw joystick directly. The mapping must include full left-stick axes and a raw B button for stop. A normal launch continues to use built-in SDL GameController mappings.
+
 ### Drive with either input
 
 Raise the wheels, stop Example 09 in Thonny, and run `/examples/10_xbox_drive.py`. Scan and connect to **Wellington-XRP-XboxDrive**. Keep the driver station in focus.
