@@ -147,6 +147,18 @@ class ExampleTests(unittest.TestCase):
         self.assertEqual(angles, [65, 'free', 60, 'free'])
         self.assertFalse(efforts)
 
+    def test_xbox_button_echo_and_release(self):
+        samples, efforts, angles = self.simulate('09_xbox_input.py', [
+            (0, True, ('xa', 'xy'), 0, 0), (200, True, (), 0, 0),
+            (400, False, (), 0, 0), (420, True, ('xb', 'xx'), 0, 0),
+        ])
+        self.assertEqual(samples, [
+            dict(xbox_a=1, xbox_b=0, xbox_x=0, xbox_y=1),
+            dict(xbox_a=0, xbox_b=0, xbox_x=0, xbox_y=0),
+            dict(xbox_a=0, xbox_b=1, xbox_x=1, xbox_y=0),
+        ])
+        self.assertFalse(efforts or angles)
+
     def test_numerical_dashboard_demo_stays_motor_free(self):
         samples, efforts, _ = self.simulate('01_numerical_telemetry.py', [
             (0, True, '', 0, 0), (20, True, 'wa', 0, 0), (400, True, 'wa', 0, 0),
@@ -234,3 +246,19 @@ class ExampleTests(unittest.TestCase):
                 self.assertGreater(output[2][1] + output[3][1], 0)
                 self.assertEqual(output[-2][1:], (0, 0))
 
+
+    def test_xbox_drive_requires_neutral_after_stop_and_link_loss(self):
+        states = ['j64c8', 'j6464', 'j64c8', 'jc864', 'j6400', 'space',
+                  'j64c8', 'j6464', 'j64c8', '', 'j64c8', 'j6464', 'j64c8']
+        frames = [(i * 20, i != 9, (s,) if s else (), 0, 0) for i, s in enumerate(states)]
+        _, efforts, _ = self.simulate('10_xbox_drive.py', frames)
+        self.assertEqual([pair[1:] for pair in efforts[1:-1]], [
+            (0, 0), (0, 0), (.35, .35), (.35, -.35), (-.35, -.35), (0, 0),
+            (0, 0), (0, 0), (.35, .35), (0, 0), (0, 0), (0, 0), (.35, .35)])
+        self.assertEqual(efforts[-1][1:], (0, 0))
+
+    def test_drive_source_switch(self):
+        keys = ['', 'w', 'space', 'j64c8', 'j6464', 'j64c8', 'space', 'w', '', 'd']
+        frames = [(i * 20, True, (k,) if k else (), 0, 0) for i, k in enumerate(keys)]
+        _, efforts, _ = self.simulate('10_xbox_drive.py', frames)
+        self.assertEqual([t for t, l, r in efforts if l or r], [20, 100, 180])

@@ -2,22 +2,28 @@
 import argparse
 import queue
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog
 from tkinter.scrolledtext import ScrolledText
 
 from xrp_ble import BluetoothWorker, ble_loop, scan_robots
 from xrp_channels import ChannelTable
+from xrp_xbox_display import XboxDisplay
 from xrp_tuning import TuningPanel
 from xrp_plot import LiveTelemetryPlot
 from xrp_telemetry import CsvRecorder, NamedCsvRecorder
 
-APP_VERSION = '0.1.2'
+APP_VERSION = '0.2.0'
 CONSOLE_MAX_LINES = 1000
 
 
 class Controller:
-    def __init__(self, communication_demo=True):
+    def __init__(self, communication_demo=True, xbox=None):
+        self.xbox = xbox
+        self.input_stop_until = 0
+        self.xbox_command = b''
+        self.xbox_sample_time = 0
         self.root = tk.Tk()
         self.root.title('Wellington XRP Controller')
         self.root.geometry('980x550')
@@ -69,6 +75,19 @@ class Controller:
         tk.Button(bar, text='Connect', command=self.connect).pack(side='left', padx=(0, 6))
         tk.Button(bar, text='Disconnect / Stop', command=self.stop).pack(side='left')
 
+        input_row = tk.Frame(connection_panel)
+        input_row.pack(fill='x')
+        tk.Label(input_row, text='Input', font='TkHeadingFont').pack(side='left')
+        initial_input = 'Keyboard' if xbox is None else 'Xbox'
+        self.input_choice = tk.StringVar(value=initial_input)
+        tk.OptionMenu(input_row, self.input_choice, 'Keyboard', 'Xbox',
+                      command=self.select_input).pack(side='left', padx=4)
+        self.xbox_label = tk.Label(connection_panel, anchor='w', wraplength=260)
+        self.xbox_display = XboxDisplay(connection_panel, self.learn_paddle)
+        if xbox is not None:
+            self.xbox_label.pack(fill='x')
+            self.xbox_display.pack(before=self.xbox_label, anchor='w')
+            self.root.minsize(760, 590)
         self.keys_label = tk.Label(connection_panel, text='Keys: (none)', font=('Arial', 12, 'bold'))
         self.keys_label.pack(anchor='w', pady=(4, 2))
         tk.Label(connection_panel, text='WASD = drive   Space = stop   Q/E = servo\n'
@@ -224,11 +243,44 @@ class Controller:
         with self.lock:
             self.tuning_command = token
 
+    def learn_paddle(self, label):
+        if self.xbox is not None:
+            self.xbox.learn_paddle(label)
+
+    def select_input(self, choice):
+        self.focus_lost()
+        with self.lock:
+            self.xbox_command = b''
+            self.input_stop_until = time.monotonic() + 0.3
+        if self.xbox is not None:
+            self.xbox.close()
+            self.xbox = None
+        self.xbox_label.config(text='')
+        self.xbox_label.pack_forget()
+        self.xbox_display.pack_forget()
+        self.root.minsize(760, 490)
+        if choice != 'Keyboard':
+            try:
+                from xrp_xbox import XboxInput
+                self.xbox = XboxInput()
+                self.xbox_label.pack(before=self.keys_label, fill='x')
+                self.xbox_display.render({}, set())
+                self.xbox_display.pack(before=self.xbox_label, anchor='w')
+                self.root.minsize(760, 590)
+            except (ImportError, RuntimeError) as error:
+                self.input_choice.set('Keyboard')
+                self.status.set(f'Xbox unavailable: {error}. Install pygame-ce in this Python environment.')
+
     def get_command(self):
         with self.lock:
-            # Real keys, including Space, always take precedence.
-            if self.pressed:
+            if time.monotonic() < self.input_stop_until or 'space' in self.pressed:
+                return b'space'
+            # In stick mode only the gamepad drives. Space always stops.
+            if self.pressed and self.xbox is None:
                 return ','.join(sorted(self.pressed)).encode('ascii')
+            if (self.accept_keys and self.xbox_command
+                    and time.monotonic() - self.xbox_sample_time < 0.25):
+                return self.xbox_command
             return self.tuning_command
 
     def stop(self):
@@ -330,6 +382,15 @@ class Controller:
             self.console.see(tk.END)
 
     def refresh(self):
+        if self.xbox is not None and not self.closing:
+            packet, label = self.xbox.poll()
+            if self.root.focus_displayof() is None:
+                packet = b''
+            self.xbox_label.config(text=self.xbox.notice or label)
+            self.xbox_display.render(self.xbox.axes, self.xbox.held)
+            with self.lock:
+                self.xbox_command = packet
+                self.xbox_sample_time = time.monotonic()
         plot_dirty = False
         channels_dirty = False
         for _ in range(100):
@@ -404,6 +465,8 @@ class Controller:
         self.stop()
         if self.recorder.active:
             self.stop_recording()
+        if self.xbox is not None:
+            self.xbox.close()
         self.root.withdraw()
         self.finish_close(20)
 
@@ -422,5 +485,13 @@ if __name__ == '__main__':
     modes.add_argument('--communication-demo', dest='communication_demo', action='store_true',
                        help=argparse.SUPPRESS)
     parser.set_defaults(communication_demo=True)
+    parser.add_argument('--xbox', '--xbox-drive', action='store_true', help='start with Xbox selected')
     args = parser.parse_args()
-    Controller(communication_demo=args.communication_demo).root.mainloop()
+    xbox = None
+    if args.xbox:
+        try:
+            from xrp_xbox import XboxInput
+        except ImportError:
+            parser.error('Xbox input requires pygame-ce. Run: python -m pip install pygame-ce')
+        xbox = XboxInput()
+    Controller(communication_demo=args.communication_demo, xbox=xbox).root.mainloop()

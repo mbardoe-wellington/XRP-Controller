@@ -1,13 +1,17 @@
 # XRP examples
 
-Work through the numbered programs in order. The first examples introduce one API at a time. The last three use the same measured-distance trial so you can compare controller behavior.
+Work through the numbered programs in order. The first examples introduce one API at a time. Examples 06–08 use the same measured-distance trial so you can compare controller behavior.
 
 ## Installation
 
-1. Install the laptop dependencies from the repository root with `python -m pip install -r requirements.txt`. Use a Python installation that includes Tkinter. Set up Thonny for the XRP's MicroPython interpreter.
-2. In Thonny, copy [robot/wellington_xrp](../robot/wellington_xrp) to `/lib/wellington_xrp` on the XRP, preserving the files inside the folder. These examples import directly from `wellington_xrp`. The board also needs the XRP firmware and XRPLib.
-3. Copy the example you want to run to the root of the XRP. For examples 06–08, also copy [one_meter.py](one_meter.py) to the same directory. Stop the current robot program before running the example in Thonny. Keep the normal `main.py` for regular driving.
-4. On the laptop, run `python driver_station.py` from the repository root. Click **Scan**, select the robot, and click **Connect**. Click the driver station before pressing keys. For classroom use, give each robot a distinct `Wellington-XRP-` name within the 26 UTF-8 byte limit.
+Start in the extracted project folder containing `driver_station.py`, `robot`, and `examples`. Install the laptop dependencies there with `python -m pip install -r requirements.txt`. Use Python with Tkinter on the laptop and Bluetooth-enabled MicroPython with XRPLib on the XRP. The [main README has the full Thonny setup walkthrough](../README.md#copy-the-unzipped-project-files-to-the-xrp-with-thonny).
+
+1. Connect the XRP by USB, select its MicroPython interpreter and port in Thonny, click **Stop**, and open **View → Files**. The upper **This computer** pane shows the laptop. The lower **MicroPython device** pane shows the XRP.
+2. In the lower pane, open `/lib` (create it at the device root if needed). In the upper pane, open `robot`, right-click the `wellington_xrp` folder, and choose **Upload to /lib**. Verify that `/lib/wellington_xrp/__init__.py` appears on the XRP.
+3. In the lower pane, return to the device root (`/`). In the upper pane, return to the extracted project folder, right-click the **examples folder itself**, and choose **Upload to /**. All numbered programs and the shared `one_meter.py` helper will be together in `/examples` on the XRP.
+4. In the lower pane, open `/examples/01_numerical_telemetry.py` and press **F5**. Leave it running. On the laptop, run `python driver_station.py` from the extracted project folder. Click **Scan** and double-click **Wellington-XRP-Demo**. Within a few seconds, `count` should increase while the robot stays still.
+
+To switch examples, click **Stop** in Thonny, open the next program from the XRP’s `/examples` folder, and press **F5**. To update one edited example, open `/examples` in the lower pane and upload the saved laptop file there. For classroom use, give each robot a distinct `Wellington-XRP-` name within the 26 UTF-8 byte limit.
 
 Use the [Wellington XRP API guide](../docs/wellington_xrp_api.md) for the keyboard, telemetry, and tuning APIs.
 
@@ -23,6 +27,8 @@ Use the [Wellington XRP API guide](../docs/wellington_xrp_api.md) for the keyboa
 | [06 One meter: bang-bang](06_one_meter_bang_bang.py) | Compare a fixed signed drive effort with the changing effort of the next two examples. | Wellington library, XRPLib drivetrain and PID, [one_meter.py](one_meter.py) |
 | [07 One meter: P](07_one_meter_p.py) | Compare remaining distance and drive effort. The distance controller uses proportional gain, with integral and derivative gains at zero. | Same as 06 |
 | [08 One meter: PD](08_one_meter_pd.py) | Repeat the P trial with a derivative gain. Compare overshoot and settling on the same floor. | Same as 06 |
+| [09 Xbox input](09_xbox_input.py) | Select **Xbox** and hold **A**. Watch the XRP report `xbox_a = 1`, then release it and check for `0`. The robot stays still. | Wellington library |
+| [10 Xbox drive](10_xbox_drive.py) | Raise the wheels, select **Xbox**, and center the left stick to arm. Move the stick to drive and steer. Press **B** or keyboard **Space** to stop. | Wellington library, XRPLib drivetrain, drive motors |
 
 ## Compare one-meter runs
 
@@ -43,3 +49,17 @@ CSV already includes the XRP sample timestamp. Start a separate file for each co
 
 From the repository root, use `python -m unittest discover -s tests -v`. The automated tests simulate the robot, clock, and BLE link. Physical checks still include servo travel, encoder direction and calibration, stop timing, and controller behavior on the floor.
 
+
+## Xbox controller communication test
+
+1. Connect an Xbox controller to the laptop by USB or pair it in the laptop Bluetooth settings. For this test, attach one gamepad.
+2. Run [09_xbox_input.py](09_xbox_input.py) on the XRP in Thonny with the usual Wellington library installed. This example only reports button states.
+3. The standard installation includes `pygame-ce`. For an existing installation, run `python -m pip install -r requirements.txt` in the driver station environment. From the repository root, launch `python driver_station.py` and select **Input → Xbox**. In PyCharm, leave Parameters empty.
+4. Scan and double-click **Wellington-XRP-Xbox**. Hold **A** for one second. The **A** button on the local controller diagram should light up, and the XRP's **xbox_a** channel should read **1**. Release it and check for **0**. Repeat with B, X, Y and two buttons together. Keep the driver station in focus during the test.
+5. Unplug or turn off the controller while holding a button. With the laptop still connected to the XRP, the local label should return to waiting and the robot channels should return to zero.
+
+## Drive with the Xbox left stick
+
+Run [10_xbox_drive.py](10_xbox_drive.py) on the XRP with its wheels raised. With the gamepad connected to the laptop and pygame-ce installed, launch `python driver_station.py` and choose **Xbox** from the **Input** menu. Choose **Keyboard** to drive this same example with WASD. You can switch inputs while connected. Scan and double-click **Wellington-XRP-XboxDrive**. Keep the driver station in focus.
+
+Center the left stick once to arm the drive. Push forward or backward for speed and left or right to steer. Small movements near center are ignored. Centering the stick cuts motor effort. Press **B** or keyboard **Space** to stop. After a stop, controller unplug, or BLE reconnect, center the stick again before driving. Test those stops with raised wheels before a floor run. Maximum motor effort defaults to 0.35.

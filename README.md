@@ -1,26 +1,70 @@
 # Wellington XRP Driver Station
 
-Drive a SparkFun XRP with a laptop keyboard, graph live measurements, tune robot parameters, and record experiments to CSV over Bluetooth.
+Drive a SparkFun XRP with a laptop keyboard or Xbox controller, graph live measurements, tune robot parameters, and record experiments to CSV over Bluetooth.
 
 ## First run with a stationary XRP
 
 You’ll need a Bluetooth-enabled laptop with Python 3, Tkinter, and Thonny, plus an XRP with an RP2350 controller, Bluetooth-enabled MicroPython, and XRPLib. The first example generates simulated data and leaves the motors idle.
 
-1. **Prepare the laptop.** Download and extract the project, or clone it. Open a terminal in the folder containing `driver_station.py` and run `python -m pip install -r requirements.txt`. If your Python command is `python3`, use it throughout these instructions.
-2. **Copy the library to the XRP.** Connect the XRP by USB and select its MicroPython interpreter in Thonny. Stop any running robot program. Using Thonny’s Files pane, upload the [wellington_xrp folder](robot/wellington_xrp) into the robot’s `/lib` directory. Check that `/lib/wellington_xrp/__init__.py` exists on the robot.
-3. **Start the example on the XRP.** Copy [01_numerical_telemetry.py](examples/01_numerical_telemetry.py) to the robot’s root directory alongside any existing `main.py`. Open the uploaded example in Thonny, click **Run**, and leave it running.
-4. **Connect from the laptop.** In the same terminal, run `python driver_station.py`. Click **Scan**, then double-click **Wellington-XRP-Demo** in the list. You can also select its row and click **Connect**.
-5. **Check both directions.** Within a few seconds of connecting, `count` should start increasing about every 0.4 seconds. With the driver station in focus, hold **W** for a second. Watch `key_mask` change to **1**, then return to **0** when you release W. The robot should stay still.
+### Copy the unzipped project files to the XRP with Thonny
+
+1. **Find the extracted project on your laptop.** On Windows, right-click the downloaded ZIP and choose **Extract All**. On macOS, double-click the ZIP in Finder. Open the extracted folder and go one level deeper if needed until you see `driver_station.py`, `robot`, and `examples` together. If you cloned the project, start in that same folder. Open a terminal there and run `python -m pip install -r requirements.txt`. Use `python3` throughout if that is your Python command.
+2. **Set up Thonny's two file panes.** Connect the XRP by USB, select its MicroPython interpreter and port in the lower-right corner of Thonny, click **Stop**, and choose **View → Files**. In the upper **This computer** pane, browse to the extracted project folder you found in step 1. The lower **MicroPython device** pane shows the XRP. For each upload below, open the destination in the lower pane first, then right-click the source folder in the upper pane.
+3. **Copy the robot library.** Use the first row below. If the XRP has no `lib` directory, create it at the device root (`/`) first.
+4. **Copy all the examples together.** Use the second row. Right-click the folder itself to transfer its contents in one operation.
+
+| In **This computer** (extracted project) | Open on **MicroPython device** | Right-click action on laptop folder | Verify on the XRP |
+|---|---|---|---|
+| Open `robot`, then select `wellington_xrp` | `/lib` | **Upload to /lib** | `/lib/wellington_xrp/__init__.py` |
+| Go back up to the project folder and select `examples` | `/` | **Upload to /** | `/examples/01_numerical_telemetry.py` and `/examples/one_meter.py` |
+
+Those two uploads complete the robot setup. Keep `driver_station.py` and the `laptop` folder on your computer.
+
+### Test the connection
+
+5. **Run the stationary example.** In the lower pane, double-click `/examples/01_numerical_telemetry.py`, then choose **Run → Run current script** (F5). Leave the script running on the XRP while you connect from the laptop.
+6. **Connect from the laptop.** In the same terminal, run `python driver_station.py`. Click **Scan**, then double-click **Wellington-XRP-Demo** in the list. You can also select its row and click **Connect**.
+7. **Check both directions.** Within a few seconds of connecting, `count` should start increasing about every 0.4 seconds. With the driver station in focus, hold **W** for a second. Watch `key_mask` change to **1**, then return to **0** when you release W. The robot should stay still.
 
 For your first graph, choose **Graph 1** beside both `sin` and `cos`. Two waves should appear on the same axes.
+
+## Choose Keyboard or Xbox input
+
+Launch `python driver_station.py` normally. In PyCharm, leave **Parameters** empty. The **Input** menu starts on **Keyboard**. You can switch inputs while connected. Selecting **Xbox** shows a live controller diagram, and selecting **Keyboard** hides it.
+
+### Set up and test an Xbox controller
+
+1. Connect one controller to the **laptop** by USB, or pair a Bluetooth-capable controller in the laptop’s Bluetooth settings. The laptop sends the controls to the XRP over its existing BLE connection.
+2. The standard installation includes `pygame-ce` for Xbox input. For an existing installation, run `python -m pip install -r requirements.txt` in the driver station environment.
+3. Select **Input → Xbox** and press **A**. The A indicator on the diagram should light up even before you connect to an XRP. This checks the controller-to-laptop connection.
+4. In Thonny’s device pane, open `/examples/09_xbox_input.py` and press **F5**. In the driver station, scan and double-click **Wellington-XRP-Xbox**. With the window in focus, hold **A** for a second. The robot’s `xbox_a` reading should show **1**, then return to **0** on release. This checks the full connection while the motors stay idle.
+
+### Drive with either input
+
+Raise the wheels, stop Example 09 in Thonny, and run `/examples/10_xbox_drive.py`. Scan and connect to **Wellington-XRP-XboxDrive**. Keep the driver station in focus.
+
+| Input | How to drive Example 10 | How to stop |
+|---|---|---|
+| **Keyboard** | Release the keys, then use **W/S** for forward/reverse and **A/D** to steer. | Release the keys or press **Space**. |
+| **Xbox** | Center the left stick to arm. Move it forward/backward for speed and left/right to steer. | Center the stick, press **B**, or press keyboard **Space**. |
+
+Switching inputs briefly stops the drive. After switching to Xbox or reconnecting, center the stick before driving again. [Xbox examples and bench checks](examples/README.md#xbox-controller-communication-test)
 
 ## First-run troubleshooting
 
 | What you see | What to check |
 |---|---|
 | The laptop app won’t open | Launch it from a terminal so you can read the error. If Python cannot find `driver_station.py`, open the folder containing that file. If it cannot import `bleak`, repeat the install command in step 1 using the same interpreter. Run `python -m tkinter` to check Tkinter. If no test window opens, use a Python installation with Tk support. |
-| The robot doesn’t appear in Scan | Enable Bluetooth on the laptop. Check the Thonny shell for an error and confirm the example is still running. If the XRP cannot import `wellington_xrp`, check the library path in step 2. Disconnect any other laptop using the robot, then scan again. The scanner looks for names beginning with `Wellington-XRP-`. |
+| The robot doesn’t appear in Scan | Enable Bluetooth on the laptop. Check the Thonny shell for an error and confirm the example is still running. If the XRP cannot import `wellington_xrp`, check the library path in step 3. Disconnect any other laptop using the robot, then scan again. The scanner looks for names beginning with `Wellington-XRP-`. |
 | The driver station connects but no readings appear | Confirm that Thonny is running `01_numerical_telemetry.py` and that you connected to the intended XRP. Launch the laptop app without `--legacy` so it displays named channels. If the robot program stopped or reset, rerun it and reconnect. Look for `count` in the data table even if no graph is selected. |
+
+## Writing robot code in Thonny
+
+For a new robot program, choose **File → New** and save it to **This computer** with a descriptive name such as `my_drive.py`. Pick a working folder on the laptop for your own programs so you can refresh the supplied examples later.
+
+For each edit, save the laptop file, stop the running XRP program, and open the intended destination in the lower Files pane. Right-click the saved file in the upper pane and upload it. Open the uploaded copy from the lower pane and press **F5** to run it. Return to the laptop copy for your next edit. If you edit a device file directly, download a copy to the laptop before uploading over it.
+
+To refresh all supplied examples later, repeat step 4. To refresh just one, open `/examples` on the XRP and upload the changed file there. [Thonny's MicroPython file-transfer guide](https://github.com/thonny/thonny/wiki/MicroPython)
 
 ## Running other programs
 
@@ -38,7 +82,7 @@ Older robot programs importing `wireless_keyboard_backup` or `wireless_keyboard`
 
 ## One-meter experiment
 
-Choose the [bang-bang, P, or PD example](examples/README.md#compare-one-meter-runs) and upload it alongside the shared [`one_meter.py`](examples/one_meter.py). Run the numbered file in Thonny with the regular driving program stopped. Set `CALIBRATION_ONLY = True` before the first run. Press **R** to zero the readings, roll the XRP straight over a measured meter, and check both wheel distances.
+Choose the [bang-bang, P, or PD example](examples/README.md#compare-one-meter-runs) in the XRP’s `/examples` folder. The folder upload places the shared [`one_meter.py`](examples/one_meter.py) beside all three programs. Run the numbered file in Thonny with the regular driving program stopped. Set `CALIBRATION_ONLY = True` before the first run. Press **R** to zero the readings, roll the XRP straight over a measured meter, and check both wheel distances.
 
 For a supervised powered trial, set `CALIBRATION_ONLY = False`, restart the experiment, and connect from the laptop using the default dashboard. With the laptop window in focus, **Enter** starts one trial and **Space** cuts effort. The distance controller can reverse after overshooting and the trial ends when the XRP settles near 100 cm or reaches the independent time limit.
 
@@ -46,7 +90,7 @@ Plot `target_cm` and `distance_cm` together. Plot `left_effort` and `right_effor
 
 ## BLE and safety
 
-- The laptop sends the complete keyboard state about every 50 ms through the write characteristic ending in `def1`. Robot telemetry returns through the notification characteristic ending in `def2` on the same BLE connection. Robot programs call `keyboard.update()` frequently to process commands and send queued telemetry.
+- The laptop sends the selected input state about every 50 ms through the write characteristic ending in `def1`. Robot telemetry returns through the notification characteristic ending in `def2` on the same BLE connection. Robot programs call `keyboard.update()` frequently to process commands and send queued telemetry.
 - The library defaults to a 500 ms keyboard timeout. Individual programs can set a shorter timeout. Powered robot programs should check link freshness each loop, stop when commands become stale, and zero motor effort on exit.
 - With the wheels raised, verify **Space**, disconnect, and Bluetooth-loss behavior before running on the floor. Keep a physical way to cut motor power.
 - The receiver accepts commands from the first connected laptop. BLE device names identify robots for discovery. Keep track of which laptop is connected to each XRP during classroom use.

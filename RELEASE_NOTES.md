@@ -1,6 +1,6 @@
-# Wellington XRP Driver Station v0.1.2
+# Wellington XRP Driver Station v0.2.0
 
-## Tested configuration
+## Previously tested configuration (v0.1.2)
 
 - Test date: December 9, 2026
 - Windows version and build: Windows 11 26H2
@@ -11,7 +11,7 @@
 - XRPLib: 2026.10.1
 - Mac test configuration: macOS, Python, and Bleak versions were not recorded.
 
-## Verification
+## Previous verification (v0.1.2)
 
 - Development hardware checks: Drive stopping and rearming, servo travel
   and torque release, encoder readings and reset, all three one-meter
@@ -24,7 +24,14 @@
 
 ## Changelog:
 
-12/10/2026
+### v0.1.*
+  
 - updated `xrp_ble.py` and `xrp_controller.py` to work on a mac with slightly different 
   approach to `asyncio`.
 - changed drivers station to show the current version number.
+
+### v0.2.0
+
+- Added Xbox controller support through `pygame-ce` 2.5.8. Launch the driver station normally and choose **Keyboard** or **Xbox** from the **Input** menu. A live diagram shows controller inputs when Xbox is selected.
+- Added [09 Xbox input](examples/09_xbox_input.py), a motor-free example that sends face-button presses over BLE and shows the states received by the XRP.
+- Added [10 Xbox drive](examples/10_xbox_drive.py) for proportional driving and steering with the left stick or keyboard driving with WASD. In Xbox mode, **B** or keyboard **Space** stops the drive. Center the stick to rearm.
