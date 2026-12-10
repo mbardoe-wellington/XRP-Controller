@@ -19,8 +19,11 @@ CONSOLE_MAX_LINES = 1000
 
 
 class Controller:
-    def __init__(self, communication_demo=True, xbox=None):
+    def __init__(self, communication_demo=True, xbox=None, gamepad_mapping=None):
         self.xbox = xbox
+        self.gamepad_mapping = gamepad_mapping
+        self.gamepad_diagnostics = None
+        self.gamepad_error = ''
         self.input_stop_until = 0
         self.xbox_command = b''
         self.xbox_sample_time = 0
@@ -82,6 +85,8 @@ class Controller:
         self.input_choice = tk.StringVar(value=initial_input)
         tk.OptionMenu(input_row, self.input_choice, 'Keyboard', 'Xbox',
                       command=self.select_input).pack(side='left', padx=4)
+        tk.Button(input_row, text='Gamepad diagnostics',
+                  command=self.open_gamepad_diagnostics).pack(side='left')
         self.xbox_label = tk.Label(connection_panel, anchor='w', wraplength=260)
         self.xbox_display = XboxDisplay(connection_panel, self.learn_paddle)
         if xbox is not None:
@@ -259,17 +264,51 @@ class Controller:
         self.xbox_label.pack_forget()
         self.xbox_display.pack_forget()
         self.root.minsize(760, 490)
+        self.gamepad_error = ''
         if choice != 'Keyboard':
             try:
                 from xrp_xbox import XboxInput
-                self.xbox = XboxInput()
+                self.xbox = XboxInput(self.gamepad_mapping)
                 self.xbox_label.pack(before=self.keys_label, fill='x')
                 self.xbox_display.render({}, set())
                 self.xbox_display.pack(before=self.xbox_label, anchor='w')
                 self.root.minsize(760, 590)
-            except (ImportError, RuntimeError) as error:
+            except (ImportError, RuntimeError, ValueError) as error:
                 self.input_choice.set('Keyboard')
-                self.status.set(f'Xbox unavailable: {error}. Install pygame-ce in this Python environment.')
+                self.gamepad_error = f'Gamepad initialization: {error}'
+                self.status.set(self.gamepad_error)
+
+    def open_gamepad_diagnostics(self):
+        if self.gamepad_diagnostics is not None:
+            self.gamepad_diagnostics.winfo_toplevel().lift()
+            return
+        window = tk.Toplevel(self.root)
+        window.title('Gamepad diagnostics')
+        window.geometry('680x330')
+        self.gamepad_diagnostics = ScrolledText(window, wrap='word', state='disabled')
+        self.gamepad_diagnostics.pack(fill='both', expand=True, padx=8, pady=8)
+        self.diagnostic_text = None
+        window.protocol('WM_DELETE_WINDOW', self.close_gamepad_diagnostics)
+        self.update_gamepad_diagnostics()
+
+    def close_gamepad_diagnostics(self):
+        self.gamepad_diagnostics.winfo_toplevel().destroy()
+        self.gamepad_diagnostics = None
+
+    def update_gamepad_diagnostics(self):
+        panel = self.gamepad_diagnostics
+        if panel is None:
+            return
+        message = (self.xbox.diagnostics() if self.xbox is not None
+                   else self.gamepad_error or 'Select Input → Xbox to inspect attached gamepads.')
+        if message != self.diagnostic_text:
+            position = panel.yview()[0]
+            panel.config(state='normal')
+            panel.delete('1.0', tk.END)
+            panel.insert('1.0', message)
+            panel.config(state='disabled')
+            panel.yview_moveto(position)
+            self.diagnostic_text = message
 
     def get_command(self):
         with self.lock:
@@ -384,13 +423,15 @@ class Controller:
     def refresh(self):
         if self.xbox is not None and not self.closing:
             packet, label = self.xbox.poll()
-            if self.root.focus_displayof() is None:
+            focus = self.root.focus_displayof()
+            if focus is None or focus.winfo_toplevel() != self.root:
                 packet = b''
             self.xbox_label.config(text=self.xbox.notice or label)
             self.xbox_display.render(self.xbox.axes, self.xbox.held)
             with self.lock:
                 self.xbox_command = packet
                 self.xbox_sample_time = time.monotonic()
+        self.update_gamepad_diagnostics()
         plot_dirty = False
         channels_dirty = False
         for _ in range(100):
@@ -486,12 +527,11 @@ if __name__ == '__main__':
                        help=argparse.SUPPRESS)
     parser.set_defaults(communication_demo=True)
     parser.add_argument('--xbox', '--xbox-drive', action='store_true', help='start with Xbox selected')
+    parser.add_argument('--gamepad-mapping', metavar='SDL_MAPPING',
+                        help='use SDL-style raw bindings for a joystick GUID')
     args = parser.parse_args()
-    xbox = None
+    app = Controller(communication_demo=args.communication_demo, gamepad_mapping=args.gamepad_mapping)
     if args.xbox:
-        try:
-            from xrp_xbox import XboxInput
-        except ImportError:
-            parser.error('Xbox input requires pygame-ce. Run: python -m pip install pygame-ce')
-        xbox = XboxInput()
-    Controller(communication_demo=args.communication_demo, xbox=xbox).root.mainloop()
+        app.input_choice.set('Xbox')
+        app.select_input('Xbox')
+    app.root.mainloop()
