@@ -35,3 +35,7 @@
 - Added Xbox controller support through `pygame-ce` 2.5.8. Launch the driver station normally and choose **Keyboard** or **Xbox** from the **Input** menu. A live diagram shows controller inputs when Xbox is selected.
 - Added [09 Xbox input](examples/09_xbox_input.py), a motor-free example that sends face-button presses over BLE and shows the states received by the XRP.
 - Added [10 Xbox drive](examples/10_xbox_drive.py) for proportional driving and steering with the left stick or keyboard driving with WASD. In Xbox mode, **B** or keyboard **Space** stops the drive. Center the stick to rearm.
+
+### v0.2.1
+
+- Made fixes so that the controller will work with Macs.

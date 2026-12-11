@@ -14,7 +14,7 @@ from xrp_tuning import TuningPanel
 from xrp_plot import LiveTelemetryPlot
 from xrp_telemetry import CsvRecorder, NamedCsvRecorder
 
-APP_VERSION = '0.2.0'
+APP_VERSION = '0.2.1'
 CONSOLE_MAX_LINES = 1000
 
 
