@@ -5,6 +5,7 @@ import bluetooth
 import struct
 import time
 from XRPLib.board import Board
+from wellington_xrp.tuning import TunableParameters
 
 from wellington_xrp.telemetry import TELEMETRY_MAX_BYTES, TelemetryTransmitter, _MISSING
 
@@ -31,6 +32,8 @@ class WirelessKeyboard:
             )
 
         self.timeout_ms = timeout_ms
+        self._data_tuning = None
+        self._data_specs = {}
 
         # RGB LED diagnostic
         self.board = Board.get_default_board() if activity_led else None
@@ -140,7 +143,7 @@ class WirelessKeyboard:
             self.board.set_rgb_led(0, 0, 0)
             self._led_on = False
 
-    def update(self):
+    def update(self, allow_changes=True):
         """Refresh key state, key edges and LED."""
 
         self._telemetry.update_clock()
@@ -192,14 +195,44 @@ class WirelessKeyboard:
 
         # Update LED without blocking the control loop
         self._update_led()
+        if self._data_tuning is not None:
+            self._data_tuning.update(self, allow_changes)
         self._telemetry.flush(self._owner)
 
     def send_telemetry(self, message):
         """Queue a UTF-8 debug message. Return False if it cannot be queued."""
         return self._telemetry.send_telemetry(message)
 
+    def data(self, name, value, *, tunable=False, minimum=None, maximum=None, decimals=3):
+        """Publish a reading and return its current value, including accepted edits."""
+        if not isinstance(name, str) or name.startswith('tune_'):
+            raise ValueError('Use a measurement name outside the tune_ namespace')
+        if type(tunable) is not bool:
+            raise ValueError('tunable must be True or False')
+        if tunable:
+            if minimum is None or maximum is None:
+                raise ValueError('Tunable data needs minimum and maximum')
+            spec = (minimum, maximum, decimals)
+            if name not in self._data_specs:
+                if self._data_tuning is None:
+                    self._data_tuning = TunableParameters()
+                self._data_tuning.add(name, value, minimum, maximum, decimals)
+                self._data_specs[name] = spec
+            elif self._data_specs[name] != spec:
+                raise ValueError('Use consistent bounds and precision for each name')
+            # The initial value is only a default. Keep edits across loop iterations.
+            value = self._data_tuning[name]
+        elif name in self._data_specs:
+            raise ValueError('A tunable name must always use tunable=True')
+        self.send_data(name, value)
+        return value
+
+    def set_telemetry_interval(self, interval_ms):
+        """Set the minimum time between numerical batches. Zero queues each call."""
+        self._telemetry.set_telemetry_interval(interval_ms)
+
     def send_data(self, name_or_values, value=_MISSING):
-        """Queue a named number or a dict of numbers with one robot timestamp.
+        """Collect one number or a dictionary for the next numerical batch.
 
         Return False when disconnected, busy, or oversized. Invalid names and
         numbers raise ValueError when the sample can be checked for queuing.

@@ -2,61 +2,78 @@
 """Discover and edit the numeric parameters explicitly exposed by the robot."""
 import math
 import secrets
-import tkinter as tk
 from tkinter import ttk
 
 RAW_OFFSET = 0x80000
 TIMEOUT_MS = 3500
 
 
-class TuningPanel:
-    def __init__(self, parent, send_command):
+class InlineTuning:
+    def __init__(self, channels, send_command):
+        self.channels = channels
+        self.table = channels.table
+        self.status = channels.plot_hint
         self.send_command = send_command
         self.parameters = {}
         self.slots = {}
         self.pending = None
         self.timer = None
+        self.name = None
         self.request_id = secrets.randbelow(65535)
-        self.frame = ttk.Frame(parent)
-        self.frame.pack(fill='x', pady=(6, 2))
-        ttk.Label(self.frame, text='Tunable parameters', font='TkHeadingFont').pack(anchor='w')
-        row = ttk.Frame(self.frame)
-        row.pack(fill='x')
-        self.picker = ttk.Combobox(row, state='readonly', width=16)
-        self.picker.pack(side='left', fill='x', expand=True)
-        self.picker.bind('<<ComboboxSelected>>', self.select)
-        self.entry = ttk.Entry(row, width=8)
-        self.entry.pack(side='left', padx=4)
-        self.apply_button = ttk.Button(row, text='Apply', width=6, command=self.apply)
-        self.apply_button.pack(side='left')
-        self.status = tk.StringVar(master=parent)
-        ttk.Label(self.frame, textvariable=self.status).pack(anchor='w', pady=(3, 0))
-        self.editors = (self.entry, self.picker)
+        self.entry = ttk.Entry(self.table, justify='right')
+        self.entry.bind('<Return>', self.submit_entry)
+        self.entry.bind('<Escape>', self.cancel)
+        self.table.bind('<Configure>', self.position, add='+')
         self.reset()
 
     def reset(self):
-        self.finish('Waiting for tunable parameters')
+        self.finish('Choose a graph in each row. Matching numbers share an axis.')
         self.parameters.clear()
         self.slots.clear()
-        self.parameter_count = None
-        self.picker.configure(values=())
-        self.picker.set('')
-        self.entry.delete(0, 'end')
-        self.apply_button.configure(state='disabled')
+        self.changed = {}
 
-    def select(self, event=None):
-        slot = self.slots.get(self.picker.get())
-        if slot is None or self.pending is not None:
+    def action(self, name):
+        if name == self.name:
+            return 'Wait' if self.pending else 'Apply'
+        return 'Edit' if name in self.slots else ''
+
+    def position(self, event=None):
+        if self.name is None or self.pending:
             return
+        bounds = self.table.bbox(self.channels.rows[self.name], 'value')
+        if bounds:
+            x, y, width, height = bounds
+            self.entry.place(x=x, y=y, width=width, height=height)
+        else:
+            self.entry.place_forget()
+
+    def cancel(self, event=None):
+        if not self.pending:
+            self.finish('')
+        return 'break'
+
+    def edit(self, name):
+        if self.pending or name not in self.slots or self.channels.disconnected:
+            return
+        self.cancel()
+        self.name = name
+        slot = self.slots[name]
         _, value, low, high, decimals = self.parameters[slot]
         factor = 10 ** decimals
         self.entry.delete(0, 'end')
         self.entry.insert(0, f'{value / factor:.{decimals}f}')
         self.status.set(f'Range: {low / factor:g} to {high / factor:g}')
-        self.apply_button.configure(state='normal')
+        self.table.set(self.channels.rows[name], 'edit', 'Apply')
+        self.position()
+        self.entry.focus_set()
+        self.entry.selection_range(0, 'end')
+
+    def submit_entry(self, event):
+        self.apply()
+        return 'break'
 
     def apply(self):
-        slot = self.slots.get(self.picker.get())
+        slot = self.slots.get(self.name)
         if slot is None or self.pending is not None:
             return
         _, _, low, high, decimals = self.parameters[slot]
@@ -73,9 +90,11 @@ class TuningPanel:
         self.pending = (self.request_id, slot)
         token = f'tune{self.request_id:04x}{slot:02x}{raw + RAW_OFFSET:05x}'
         self.send_command(token.encode('ascii'))
-        self.apply_button.configure(state='disabled')
+        self.entry.place_forget()
+        self.table.focus_set()
+        self.table.set(self.channels.rows[self.name], 'edit', 'Wait')
         self.status.set('Waiting for the XRP to confirm…')
-        self.timer = self.frame.after(TIMEOUT_MS, self.expire)
+        self.timer = self.table.after(TIMEOUT_MS, self.expire)
 
     def expire(self):
         self.timer = None
@@ -84,15 +103,18 @@ class TuningPanel:
     def finish(self, message):
         self.send_command(b'')
         if self.timer is not None:
-            self.frame.after_cancel(self.timer)
+            self.table.after_cancel(self.timer)
             self.timer = None
         self.pending = None
-        self.apply_button.configure(state='normal' if self.slots else 'disabled')
+        if self.name is not None:
+            row = self.channels.rows.get(self.name)
+            if row is not None and self.table.exists(row):
+                self.table.set(row, 'edit', 'Edit')
+            self.entry.place_forget()
+            if self.entry.focus_get() == self.entry:
+                self.table.focus_set()
+            self.name = None
         self.status.set(message)
-
-    @property
-    def discovery_complete(self):
-        return self.parameter_count is None or len(self.parameters) >= self.parameter_count
 
     def csv_values(self):
         values = {}
@@ -103,6 +125,7 @@ class TuningPanel:
 
     def consume(self, values):
         """Return True when this sample belongs to the tuning protocol."""
+        self.changed = {}
         if 'tune_ack' in values:
             pending = (values.get('tune_ack'), values.get('tune_slot'))
             if self.pending == pending:
@@ -113,8 +136,8 @@ class TuningPanel:
                     value = values.get('tune_value')
                     if type(value) is int and low <= value <= high:
                         self.parameters[slot] = (name, value, low, high, decimals)
+                        self.changed[name] = value / 10 ** decimals
                         self.finish('')
-                        self.select()
                         self.status.set(f'Applied {name}: {value / 10 ** decimals:.{decimals}f}')
                 elif result == -1:
                     self.finish('XRP declined the change. Wait until the trial stops.')
@@ -127,20 +150,12 @@ class TuningPanel:
                 continue
             _, slot_text, name = key.split(':', 2) if ':' in key[9:] else ('', '', '')
             low, high, decimals = (values.get(key) for key in ('tune_min', 'tune_max', 'tune_dp'))
-            count = values.get('tune_count')
-            if type(count) is int and 1 <= count <= 16:
-                self.parameter_count = count
             if (slot_text.isascii() and slot_text.isdigit() and len(slot_text) <= 2 and name
                     and all(type(number) is int for number in (value, low, high, decimals))):
                 slot = int(slot_text)
                 if 0 <= slot < 16 and -RAW_OFFSET <= low <= value <= high < RAW_OFFSET and 0 <= decimals <= 5:
-                    first = not self.slots
                     self.parameters[slot] = (name, value, low, high, decimals)
                     self.slots[name] = slot
-                    self.picker.configure(values=tuple(self.slots))
-                    if first:
-                        self.picker.current(0)
-                        self.select()
+                    self.changed[name] = value / 10 ** decimals
             return True
         return False
-

@@ -33,8 +33,8 @@ Older robot programs importing `wireless_keyboard_backup` or `wireless_keyboard`
 ## Graph, tune, and record
 
 1. For each named measurement, open its **Graph** dropdown and choose **Off**, **Graph 1**, **Graph 2**, or **Graph 3**. Measurements assigned to the same graph share its vertical scale. Use **Time window** to choose 10, 30, or 60 seconds of robot sample time.
-2. If the robot program exposes `TunableParameters`, choose a parameter from the **Tunable parameters** dropdown, enter a value, and click **Apply**. Wait for the robot's confirmation. An experiment can restrict edits to the time between trials. Accepted values last until the robot program restarts.
-3. Check **Save** beside the measurements you want, then click **Record CSV…**. Graph selections are independent of CSV selections. **Include tunable parameters** is checked by default and adds the robot's declared parameters as columns. Missing measurements leave blank cells. Stop the recording before changing its columns.
+2. In **Data channels**, click **Edit** beside a tunable reading, enter a value within the displayed range, and click **Apply** or press **Enter**. Press **Esc** to cancel. Wait for the robot's confirmation. An experiment can restrict edits to the time between trials. Accepted values last until the robot program restarts.
+3. Check **Save** beside the measurements you want, then click **Record CSV…**. Graph selections are independent of CSV selections. Check **Save** on a tunable row to include its value once in the CSV. Robot time is always included. Missing measurements leave blank cells. Stop the recording before changing its columns.
 
 ## One-meter experiment
 
@@ -42,7 +42,7 @@ Choose the [bang-bang, P, or PD example](examples/README.md#compare-one-meter-ru
 
 For a supervised powered trial, set `CALIBRATION_ONLY = False`, restart the experiment, and connect from the laptop using the default dashboard. With the laptop window in focus, **Enter** starts one trial and **Space** cuts effort. The distance controller can reverse after overshooting and the trial ends when the XRP settles near 100 cm or reaches the independent time limit.
 
-Plot `target_cm` and `distance_cm` together. Plot `left_effort` and `right_effort` on a second graph to see the steering correction. The numbered examples set gains in source for repeatable comparisons. Example 01 demonstrates live parameter tuning.
+Plot `target_cm` and `distance_cm` together. Plot `left_effort` and `right_effort` on a second graph to see the steering correction. Between trials, use **Edit** beside a gain in the data table. Check **Save** beside each gain you want in the CSV before recording.
 
 ## BLE and safety
 

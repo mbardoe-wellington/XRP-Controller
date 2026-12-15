@@ -69,6 +69,21 @@ def drive_efforts(distance_output, steering_output, elapsed_ms, max_effort=MAX_E
     return left, right
 
 
+def publish_gains(keyboard, mode, distance_kp, distance_kd):
+    """Publish only gains this controller uses and return the accepted values."""
+    # The first call sets the default. Later calls keep the driver's edits.
+    straight = keyboard.data('straight_kp', STRAIGHT_KP, tunable=True,
+                             minimum=0, maximum=1, decimals=4)
+    kp = kd = 0.0
+    if mode != 'bang_bang':
+        kp = keyboard.data('distance_kp', distance_kp, tunable=True,
+                           minimum=0, maximum=1, decimals=4)
+    if mode == 'pd':
+        kd = keyboard.data('distance_kd', distance_kd, tunable=True,
+                           minimum=0, maximum=0.1, decimals=5)
+    return straight, kp, kd
+
+
 def run_experiment(mode='pd', calibration_only=CALIBRATION_ONLY,
                    distance_kp=DISTANCE_KP, distance_kd=DISTANCE_KD,
                    max_effort=MAX_EFFORT):
@@ -83,16 +98,8 @@ def run_experiment(mode='pd', calibration_only=CALIBRATION_ONLY,
         # Coasting at zero allows hand-rolling and makes overshoot observable.
         drive.set_zero_effort_behavior(False)
         keyboard = WirelessKeyboard(name=ROBOT_NAME, timeout_ms=KEYBOARD_TIMEOUT_MS)
-        # P and PD share XRPLib's PID class. The bang-bang case uses a
-        # fixed command whose sign is set by the remaining distance.
-        distance_pid = None
-        if mode != 'bang_bang':
-            distance_pid = PID(
-                kp=distance_kp, ki=DISTANCE_KI if mode == 'pd' else 0,
-                kd=distance_kd if mode == 'pd' else 0,
-                max_output=max_effort, max_integral=DISTANCE_INTEGRAL_LIMIT,
-            )
-        steering_pid = PID(kp=STRAIGHT_KP, max_output=MAX_STEERING)
+        # Batch each sample on the next update, including quick state changes.
+        keyboard.set_telemetry_interval(CONTROL_INTERVAL_MS)
         left_start = drive.get_left_encoder_position()
         right_start = drive.get_right_encoder_position()
         state = CALIBRATING if calibration_only else READY
@@ -104,7 +111,9 @@ def run_experiment(mode='pd', calibration_only=CALIBRATION_ONLY,
         settled_updates = 0
 
         while True:
-            keyboard.update()
+            # Keep the gains fixed from launch until the motors stop.
+            keyboard.update(allow_changes=started_at is None)
+            starting = False
             now = time.ticks_ms()
             connected = keyboard.is_connected()
             keys = keyboard.get_pressed_keys()
@@ -147,9 +156,16 @@ def run_experiment(mode='pd', calibration_only=CALIBRATION_ONLY,
                 left_start = left_position
                 right_start = right_position
                 left_cm = right_cm = distance_cm = 0.0
-                if distance_pid is not None:
-                    distance_pid.clear_history()
-                steering_pid.clear_history()
+                # Fresh controllers start with no history from the previous run.
+                starting = True
+                straight, kp, kd = publish_gains(keyboard, mode, distance_kp, distance_kd)
+                steering_pid = PID(kp=straight, max_output=MAX_STEERING)
+                distance_pid = None
+                if mode != 'bang_bang':
+                    distance_pid = PID(
+                        kp=kp, ki=DISTANCE_KI if mode == 'pd' else 0, kd=kd,
+                        max_output=max_effort, max_integral=DISTANCE_INTEGRAL_LIMIT,
+                    )
                 settled_updates = 0
                 started_at = now
                 state = DRIVING
@@ -192,6 +208,9 @@ def run_experiment(mode='pd', calibration_only=CALIBRATION_ONLY,
                     status = None
                 if last_sample is None or time.ticks_diff(now, last_sample) >= SAMPLE_INTERVAL_MS:
                     last_sample = now
+                    if not starting:
+                        publish_gains(keyboard, mode, distance_kp, distance_kd)
+                    # Add the read-only measurements to the same batch in one call.
                     keyboard.send_data({
                         'target_cm': TARGET_CM,
                         'left_cm': round(left_cm, 2),

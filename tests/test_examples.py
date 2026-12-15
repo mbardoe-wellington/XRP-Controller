@@ -22,16 +22,21 @@ def fake_module(name, **attributes):
 
 
 class ExampleTests(unittest.TestCase):
-    def simulate(self, filename, script, *, invoke=None):
+    def simulate(self, filename, script, *, invoke=None, edits=None):
         frames = iter(script)
         tick, connected, keys, left, right = next(frames)
         previous_keys = set()
         samples = []
+        batch = {}
+        gains = {}
         efforts = []
         angles = []
 
         def advance(delay):
             nonlocal tick, connected, keys, left, right, previous_keys
+            if batch:
+                samples.append(batch.copy())
+                batch.clear()
             previous_keys = set(keys)
             try:
                 tick, connected, keys, left, right = next(frames)
@@ -42,8 +47,11 @@ class ExampleTests(unittest.TestCase):
             def __init__(self, **kwargs):
                 pass
 
-            def update(self):
-                pass
+            def update(self, allow_changes=True):
+                if allow_changes and edits and tick in edits:
+                    for name, value in edits[tick].items():
+                        if name in gains:
+                            gains[name] = value
 
             def is_connected(self):
                 return connected
@@ -57,8 +65,17 @@ class ExampleTests(unittest.TestCase):
             def get_pressed_keys(self):
                 return set(keys) if connected else set()
 
+            def set_telemetry_interval(self, interval):
+                self.interval = interval
+
+            def data(self, name, value, **options):
+                if options.get('tunable'):
+                    value = gains.setdefault(name, value)
+                batch[name] = value
+                return value
+
             def send_data(self, values):
-                samples.append(values.copy())
+                batch.update(values)
                 return True
 
             def send_telemetry(self, message):
@@ -151,11 +168,13 @@ class ExampleTests(unittest.TestCase):
         samples, efforts, _ = self.simulate('01_numerical_telemetry.py', [
             (0, True, '', 0, 0), (20, True, 'wa', 0, 0), (400, True, 'wa', 0, 0),
             (800, False, '', 0, 0), (820, True, '', 0, 0),
-        ])
+        ], edits={400: {'Signal scale': 0.25}})
         self.assertFalse(efforts)
         self.assertEqual([item['count'] for item in samples], [0, 1, 2])
         self.assertEqual([item['key_mask'] for item in samples], [0, 3, 0])
-        self.assertEqual(set(samples[0]), {'sin', 'cos', 'count', 'simulated_sensor_cm', 'key_mask'})
+        self.assertEqual(set(samples[0]), {'Signal scale', 'sin', 'cos', 'count', 'simulated_sensor_cm', 'key_mask'})
+        self.assertEqual(samples[1]['Signal scale'], 0.25)
+        self.assertAlmostEqual(samples[1]['cos'], 0.23, places=3)
         self.assertNotEqual(samples[0]['simulated_sensor_cm'], samples[1]['simulated_sensor_cm'])
 
     def test_one_meter_modes_share_telemetry_and_stop_during_link_loss(self):
@@ -182,7 +201,31 @@ class ExampleTests(unittest.TestCase):
                 self.assertTrue(all(commands[tick] == (0, 0) for tick in (0, 1100, 1120, 1140)))
                 self.assertTrue(all(abs(left) <= 0.35 and abs(right) <= 0.35
                                     for _, left, right in output))
-                self.assertTrue(all(set(item) == expected for item in samples))
+                gains = {'straight_kp'}
+                if mode != 'bang_bang':
+                    gains.add('distance_kp')
+                if mode == 'pd':
+                    gains.add('distance_kd')
+                self.assertTrue(all(set(item) == expected | gains for item in samples))
+
+    def test_gain_edits_apply_at_launch_and_are_rejected_while_driving(self):
+        samples, output, _ = self.simulate('one_meter.py', [
+            (0, True, '', 0, 0), (20, True, ('enter',), 0, 0),
+            (540, True, '', 90, 90), (560, True, ('space',), 90, 90),
+            (580, True, '', 90, 90), (600, True, ('enter',), 90, 90),
+            (1120, True, '', 181, 179), (1140, True, ('space',), 181, 179),
+        ], invoke=lambda ns: ns['run_experiment'](
+            mode='pd', calibration_only=False, distance_kp=0.03,
+            distance_kd=0, max_effort=0.35,
+        ), edits={540: {'distance_kp': 0.01},
+                  580: {'distance_kp': 0.02, 'straight_kp': 0.01, 'distance_kd': 0.0001}})
+        self.assertEqual([row['distance_kp'] for row in samples], [0.03]*4 + [0.02]*3)
+        commands = {t: (l, r) for t, l, r in output}
+        self.assertAlmostEqual(commands[540][0], 0.3)
+        # Second run has 10 cm remaining and a 2 cm wheel mismatch.
+        base = 0.02 * 10 - 0.0001 * 90 / 0.52
+        self.assertAlmostEqual(commands[1120][0], base - 0.02)
+        self.assertAlmostEqual(commands[1120][1], base + 0.02)
 
 
     def test_numbered_trial_launchers_select_the_expected_policy(self):

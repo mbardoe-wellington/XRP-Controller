@@ -1,3 +1,44 @@
+# Wellington XRP Driver Station v0.1.3
+
+December 15, 2026
+
+## Telemetry and controller tuning
+
+- The XRP library groups multiple numerical readings into one sample.
+  Use `keyboard.set_telemetry_interval(ms)` to set the minimum batch interval.
+- Robot programs can mark a reading as editable with
+  `keyboard.data(..., tunable=True, minimum=..., maximum=...)`.
+  Example 01 shows how to use the returned value.
+- Edit tunable values directly in the numerical data table. Select **Save**
+  beside each reading or gain to include it in the CSV. The separate tuning
+  panel and **Include tunable parameters** checkbox have been removed.
+- Tune `straight_kp` in examples 06-08, `distance_kp` in 07-08 and
+  `distance_kd` in 08. The XRP rejects changes during motion. Accepted
+  changes apply to the next trial. Restarting restores the defaults.
+
+## Deprecation
+
+`TunableParameters` is deprecated as of v0.1.3. Existing programs can still
+use it. We plan to remove it from the public API in a future release.
+No removal date has been set. Use `keyboard.data()` for new programs.
+See [Migrate an existing program](docs/wellington_xrp_api.md#migrate-an-existing-program).
+
+## Upgrade
+
+Use Thonny to refresh `/lib/wellington_xrp` from `robot/wellington_xrp`.
+For the one-meter experiments, copy the updated numbered example and
+`examples/one_meter.py` into the same folder on the XRP. Run the numbered
+example first in calibration mode.
+
+## Verification
+
+- All 32 automated tests passed in the development checkout, including
+  simulated gain changes between trials and rejection during a trial.
+- Physical XRP checks for the updated examples and testing from an
+  extracted v0.1.3 ZIP are pending.
+
+---
+
 # Wellington XRP Driver Station v0.1.2
 
 ## Tested configuration

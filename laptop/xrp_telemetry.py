@@ -142,23 +142,16 @@ class CsvRecorder:
 class NamedCsvRecorder(CsvRecorder):
     """Write robot time and only the experiment's configured channels."""
 
-    def __init__(self, channels, parameters=()):
+    def __init__(self, channels):
         super().__init__()
         self.channels = tuple(dict.fromkeys(channels))
-        self.parameters = tuple(dict.fromkeys(parameters))
-        columns = ['robot_time_ms', *self.channels]
-        for parameter in self.parameters:
-            heading = 'Parameter: ' + parameter
-            while heading in columns:
-                heading += ' (parameter)'
-            columns.append(heading)
-        self.columns = tuple(columns)
+        self.columns = ('robot_time_ms', *self.channels)
         if any(not name or name == 'robot_time_ms' for name in self.channels):
             raise ValueError('Channel names must be nonempty and cannot be robot_time_ms')
 
     def start(self, path):
-        if not self.channels and not self.parameters:
-            raise ValueError('Select at least one channel or include tunable parameters')
+        if not self.channels:
+            raise ValueError('Select at least one channel')
         super().start(path, self.columns)
 
     def record(self, received_mono, robot_ms, values, parameter_values=None):
@@ -168,6 +161,6 @@ class NamedCsvRecorder(CsvRecorder):
             parameter_values = {}
         return self.write_row((
             robot_ms,
-            *(values.get(name, '') for name in self.channels),
-            *(parameter_values.get(name, '') for name in self.parameters),
+            # Prefer a timestamped reading over a cached setting.
+            *(values.get(name, parameter_values.get(name, '')) for name in self.channels),
         ))

@@ -9,6 +9,8 @@ GRAPH_CHOICES = ('Off', 'Graph 1', 'Graph 2', 'Graph 3')
 
 
 class ChannelTable:
+    tuning = None
+
     def __init__(self, parent, on_save_change):
         tk.Label(parent, text='Data channels', font='TkHeadingFont').pack(anchor='w')
         self.status = tk.StringVar(master=parent)
@@ -19,11 +21,14 @@ class ChannelTable:
 
         style = ttk.Style(parent)
         style.configure('Channels.Treeview.Heading', font='TkHeadingFont')
-        self.table = ttk.Treeview(frame, style='Channels.Treeview', columns=('channel', 'value', 'robot_ms', 'graph', 'save'),
+        self.table = ttk.Treeview(frame, style='Channels.Treeview', columns=('channel', 'value', 'robot_ms', 'graph', 'save', 'edit'),
+                                  displaycolumns=('channel', 'value', 'edit', 'robot_ms', 'graph', 'save'),
                                   show='headings', selectmode='none', height=4, takefocus=False)
         self.table.heading('channel', text='Variable')
         self.table.heading('value', text='Latest value')
-        self.table.heading('robot_ms', text='Robot time (ms)')
+        self.table.heading('edit', text='Tune')
+        self.table.column('edit', width=55, minwidth=50, stretch=False, anchor='center')
+        self.table.heading('robot_ms', text='Time (ms)')
         self.table.heading('graph', text='Graph')
         self.table.heading('save', text='Save')
         self.table.column('channel', width=103, minwidth=72)
@@ -32,7 +37,12 @@ class ChannelTable:
         self.table.column('graph', width=68, minwidth=68, anchor='center', stretch=False)
         self.table.column('save', width=42, minwidth=42, anchor='center', stretch=False)
         scrollbar = ttk.Scrollbar(frame, orient='vertical', command=self.table.yview)
-        self.table.config(yscrollcommand=scrollbar.set)
+        def on_scroll(first, last):
+            scrollbar.set(first, last)
+            if self.tuning:
+                self.tuning.position()
+
+        self.table.config(yscrollcommand=on_scroll)
         scrollbar.pack(side='right', fill='y')
         self.table.pack(side='left', fill='both', expand=True)
 
@@ -88,10 +98,16 @@ class ChannelTable:
             return
         column = self.table.identify_column(event.x)
         name = self.table.set(row, 'channel')
-        if column == '#5':
+        if column == '#3' and self.tuning:
+            if self.tuning.action(name) == 'Apply':
+                self.tuning.apply()
+            else:
+                self.tuning.edit(name)
+            return 'break'
+        if column == '#6':
             self.toggle_saved(name)
             return 'break'
-        if column == '#4':
+        if column == '#5':
             self.open_graph_dropdown(row, name)
             return 'break'
 
@@ -153,12 +169,17 @@ class ChannelTable:
 
     def mark_disconnected(self):
         self.disconnected = True
+        for row in self.rows.values():
+            if not self.table.exists(row):
+                continue
+            self.table.set(row, 'edit', '')
 
     def render(self):
         """Update only changed rows, once per Tkinter refresh."""
         for name, (value, robot_ms) in self.pending.items():
             row = self.rows[name]
-            cells = (name, str(value), str(robot_ms), self.graph_cell(name), self.save_cell(name))
+            cells = (name, str(value), str(robot_ms), self.graph_cell(name), self.save_cell(name),
+                     self.tuning.action(name) if self.tuning else '')
             if self.table.exists(row):
                 self.table.item(row, values=cells)
             else:

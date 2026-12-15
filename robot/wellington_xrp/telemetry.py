@@ -24,6 +24,9 @@ class TelemetryTransmitter:
         self._tick = time.ticks_ms()
         self._elapsed_ms = 0
         self._outgoing = []
+        self._interval_ms = 100
+        self._last_batch_ms = None
+        self._pending_data = {}
         self._message_id = 0
         self._index = 0
 
@@ -36,6 +39,14 @@ class TelemetryTransmitter:
         # Replace the list so an in-progress operation can detect a disconnect.
         self._outgoing = []
         self._index = 0
+
+        self._pending_data = {}
+        self._last_batch_ms = None
+
+    def set_telemetry_interval(self, interval_ms):
+        if type(interval_ms) is not int or interval_ms < 0:
+            raise ValueError('Telemetry interval must be a nonnegative integer in ms')
+        self._interval_ms = interval_ms
 
     def send_telemetry(self, message):
         """Queue a UTF-8 string up to 1024 bytes from the robot loop.
@@ -53,13 +64,9 @@ class TelemetryTransmitter:
         return self._queue_telemetry(outgoing, message)
 
     def send_data(self, name_or_values, value=_MISSING):
-        """Queue a named number or a dict of numbers sharing one robot timestamp.
-
-        Call update() regularly. Return False if disconnected, busy, or the
-        sample cannot fit. Invalid names and values raise ValueError.
-        """
+        """Collect the latest readings until the next scheduled sample."""
         outgoing = self._outgoing
-        if not self._commands_fresh() or len(outgoing) >= _TELEMETRY_QUEUE_SIZE:
+        if not self._commands_fresh():
             return False
 
         if value is _MISSING:
@@ -82,8 +89,49 @@ class TelemetryTransmitter:
             raise ValueError('Values must be finite floats or integers within ±(2**53 - 1)')
 
         timestamp = self._elapsed_ms + time.ticks_diff(time.ticks_ms(), self._tick)
+        # The laptop consumes tuning packets separately from measurements.
+        if any(name.startswith('tune_') for name in values):
+            return self._queue_sample(outgoing, timestamp, values)
+        if not self._interval_ms:
+            self._flush_data(outgoing)
+            return self._queue_sample(outgoing, timestamp, values)
+
+        pending = self._pending_data
+        combined = pending.copy()
+        combined.update(values)
+        if len(combined) > _MAX_FIELDS:
+            return False
+        if len(self._encode_sample(timestamp, combined)) > TELEMETRY_MAX_BYTES:
+            return False
+        if outgoing is not self._outgoing:
+            return False
+        pending.update(values)
+        self._sample_ms = timestamp
+        return True
+
+    @staticmethod
+    def _encode_sample(timestamp, values):
         message = _DATA_PREFIX + json.dumps((timestamp, values), separators=(',', ':'))
-        return self._queue_telemetry(outgoing, message)
+        return message.encode('utf-8')
+
+    def _queue_sample(self, outgoing, timestamp, values):
+        if len(outgoing) >= _TELEMETRY_QUEUE_SIZE:
+            return False
+        payload = self._encode_sample(timestamp, values)
+        if len(payload) > TELEMETRY_MAX_BYTES or outgoing is not self._outgoing:
+            return False
+        outgoing.append(payload)
+        return True
+
+    def _flush_data(self, outgoing):
+        if not self._pending_data:
+            return
+        if (self._last_batch_ms is not None and
+                self._elapsed_ms - self._last_batch_ms < self._interval_ms):
+            return
+        if self._queue_sample(outgoing, self._sample_ms, self._pending_data):
+            self._pending_data = {}
+            self._last_batch_ms = self._elapsed_ms
 
     def _queue_telemetry(self, outgoing, message):
         payload = message.encode('utf-8')
@@ -95,7 +143,7 @@ class TelemetryTransmitter:
     def flush(self, owner):
         # Pace notifications so large messages don't monopolize the control loop.
         outgoing = self._outgoing
-        if owner is None or not outgoing:
+        if owner is None or (not outgoing and not self._pending_data):
             return
         if not self._commands_fresh():
             if outgoing is not self._outgoing:
@@ -104,6 +152,9 @@ class TelemetryTransmitter:
             self._message_id = (self._message_id + 1) & 0xffff
             return
 
+        self._flush_data(outgoing)
+        if not outgoing:
+            return
         payload = outgoing[0]
         index = self._index
         offset = index * _TELEMETRY_CHUNK_BYTES

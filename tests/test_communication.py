@@ -98,6 +98,85 @@ class CommunicationTests(unittest.TestCase):
         receiver = TelemetryReceiver()
         return [message for frame in frames if (message := receiver.receive(frame)) is not None]
 
+    def test_full_queue_keeps_latest_batch_and_separates_tuning(self):
+        self.pump(1)
+        self.keyboard.send_data('speed', 1)
+        self.keyboard.send_data({'tune_ack': 7})
+        for _ in range(3):
+            self.assertTrue(self.keyboard.send_telemetry('busy'))
+        self.pump(1)
+        self.assertTrue(self.keyboard.send_data('speed', 2))
+        self.pump(15)
+        messages = self.decode(self.frames)
+        self.assertEqual(parse_named_sample(messages[0]), (20, {'tune_ack': 7}))
+        self.assertEqual(messages[1:4], ['busy'] * 3)
+        self.assertEqual(parse_named_sample(messages[4]), (40, {'speed': 2}))
+
+    def test_batch_validation_is_atomic(self):
+        self.pump(1)
+        for invalid in (-1, 1.5, True):
+            with self.assertRaises(ValueError):
+                self.keyboard.set_telemetry_interval(invalid)
+        fields = {str(i): i for i in range(32)}
+        self.assertTrue(self.keyboard.send_data(fields))
+        self.assertFalse(self.keyboard.send_data({'0': 55, 'extra': 1}))
+        self.pump(25)
+        self.assertEqual(parse_named_sample(self.decode(self.frames)[0]), (20, fields))
+
+    def test_pending_data_expires_on_timeout(self):
+        self.pump(1)
+        self.keyboard.send_data('old', 1)
+        self.now += 300
+        self.keyboard.update()
+        self.pump(5)
+        self.assertFalse(self.frames)
+
+    def test_data_reports_readings_and_retains_confirmed_tuning(self):
+        def gain():
+            return self.keyboard.data('gain', 0.4, tunable=True, minimum=0, maximum=1, decimals=2)
+
+        self.assertEqual(gain(), 0.4)
+        self.pump(12)
+        self.assertEqual(self.keyboard.data('distance', 12), 12)
+        self.assertEqual(gain(), 0.4)
+        self.pump(10)
+        self.pump(1, b'tune0001008004b')
+        self.assertEqual(gain(), 0.75)
+        self.pump(14)
+        self.assertEqual(gain(), 0.75)
+        values = [parse_named_sample(m)[1] for m in self.decode(self.frames)]
+        self.assertIn({'distance': 12, 'gain': 0.4}, values)
+        self.assertIn({'gain': 0.75}, values)
+        self.assertTrue(any('tune_def:0:gain' in v for v in values))
+        self.assertFalse(any('tune_def:1:distance' in v for v in values))
+        self.assertTrue(any(v.get('tune_result') == 1 for v in values))
+        self.pump(1, b'tune00020080065')
+        self.assertEqual(gain(), 0.75)
+        self.write(b'tune00030080032')
+        self.keyboard.update(allow_changes=False)
+        self.assertEqual(gain(), 0.75)
+
+    def test_data_requires_explicit_bounds(self):
+        with self.assertRaises(ValueError):
+            self.keyboard.data('gain', 1, tunable=True)
+        with self.assertRaises(ValueError):
+            self.keyboard.data('tune_ack', 1)
+
+    def test_batched_readings_and_interval(self):
+        self.keyboard.set_telemetry_interval(100)
+        self.pump(1)
+        self.keyboard.send_data('forward', 1)
+        self.keyboard.send_data('turn', 2)
+        self.pump(1)
+        self.keyboard.send_data({'forward': 3, 'turn': 4})
+        self.pump(2)
+        self.keyboard.send_data('forward', 5)
+        self.pump(2)
+        self.assertEqual(len(self.decode(self.frames)), 1)
+        self.pump(10)
+        self.assertEqual(list(map(parse_named_sample, self.decode(self.frames))), [
+            (20, {'forward': 1, 'turn': 2}), (80, {'forward': 5, 'turn': 4})])
+
     def test_key_edges_repeat_release_and_snapshot_copy(self):
         self.assertFalse(self.keyboard.is_connected())
         self.write(b'w,a')
@@ -137,6 +216,7 @@ class CommunicationTests(unittest.TestCase):
         self.keyboard.update()
         self.assertTrue(self.keyboard.send_telemetry('old ' * 15))
         self.pump(1, b'w')
+        self.keyboard.send_data('old_session', 42)
         self.write(b'w,a')
         self.ble.callback(2, (0, 0, b''))
         self.ble.callback(1, (0, 0, b''))
@@ -223,6 +303,7 @@ class CommunicationTests(unittest.TestCase):
         self.assertFalse(worker.thread.is_alive())
 
     def test_robot_notifications_create_laptop_events_and_stop_packet(self):
+        self.keyboard.set_telemetry_interval(0)
         laptop_ble = import_module('xrp_ble')
         events = queue.Queue()
         stop = threading.Event()

@@ -15,7 +15,7 @@ Use the [Wellington XRP API guide](../docs/wellington_xrp_api.md) for the keyboa
 
 | Program | What to try | XRP dependencies |
 |---|---|---|
-| [01 Numerical telemetry](01_numerical_telemetry.py) | **Primary dashboard demo.** Overlay sine and cosine, graph the counter or simulated sensor, and use W+A to observe `key_mask = 3`. Change **Signal scale** from the tuning panel. Record a CSV with a measurement and the tunable parameter. The program never initializes motors. | Wellington library, MicroPython math |
+| [01 Numerical telemetry](01_numerical_telemetry.py) | **Primary dashboard demo.** Overlay sine and cosine, graph the counter or simulated sensor, and use W+A to observe `key_mask = 3`. Click **Edit** beside **Signal scale**, enter `0.25`, and press **Enter**. Watch the new sine and cosine peaks shrink to ±0.25. Check **Save** beside **Signal scale** and **sin**, then record a CSV. The program never initializes motors. | Wellington library, MicroPython math |
 | [02 Servo control](02_servo_control.py) | Tap **Q** or **E** to change the servo setpoint one step. **Space** releases servo torque. Support the linkage if it could fall when torque is released. | Wellington library, XRPLib servo API, servo on port 1 |
 | [03 Text telemetry](03_text_telemetry.py) | Press **Enter** and look for the response in the text console. | Wellington library |
 | [04 Keyboard drive](04_keyboard_drive.py) | Hold **WASD**. Try W+A, then release all keys or press **Space**. The program waits for neutral drive keys before arming. | Wellington library, XRPLib drivetrain, drive motors |
@@ -37,7 +37,19 @@ Save the same columns for every run:
 - `trial_state` for calibration (0), ready (1), driving (2), settled (3), Space (4), timeout (6), or link loss (7)
 - `trial_can_start` for the current start interlock state
 
-CSV already includes the XRP sample timestamp. Start a separate file for each controller and label it with the controller type. The numbered examples set their gains in source so each experiment starts from repeatable defaults. The dashboard tuning sample is example 01.
+CSV already includes the XRP sample timestamp. Start a separate file for each controller and label it with the controller type. Check **Save** beside each gain you want in the CSV before recording.
+
+### Tune between trials
+
+With the XRP stopped, click **Edit** in the data table, apply one change, and wait for the updated reading before pressing **Enter**. The XRP rejects edits during a trial. Repeat runs without restarting to keep your edits. Restarting the robot program restores the defaults.
+
+| Gain | Examples | Default | Allowed range |
+| --- | --- | --- | --- |
+| `straight_kp` corrects unequal wheel travel | 06, 07, 08 | 0.12 | 0–1 |
+| `distance_kp` responds to remaining distance | 07, 08 | 0.04 | 0–1 |
+| `distance_kd` responds to how fast the error changes | 08 | 0.005 | 0–0.1 |
+
+Example 06 uses fixed distance effort. For a first comparison in 08, set `distance_kd` to zero, run a trial, then restore 0.005 and compare overshoot. Keep the other gains and starting position the same.
 
 ## Test and deployment status
 

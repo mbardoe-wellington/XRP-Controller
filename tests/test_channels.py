@@ -82,3 +82,30 @@ class ChannelTests(unittest.TestCase):
         self.assertNotIn('too many', self.table.rows)
         self.assertEqual(self.table.pending['0'], (12, 2))
 
+
+    def test_inline_edit_waits_for_robot_confirmation(self):
+        tuning = import_module('xrp_tuning')
+        send = Mock()
+        with patch.object(tuning.ttk, 'Entry'):
+            editor = tuning.InlineTuning(self.table, send)
+        self.table.tuning = editor
+        self.table.accept_sample(100, {'scale': 1, 'sin': 0})
+        self.table.table.bbox.return_value = (0, 0, 60, 20)
+        editor.consume({'tune_def:0:scale': 100, 'tune_min': 10, 'tune_max': 200, 'tune_dp': 2})
+        self.assertEqual(editor.action('sin'), '')
+        editor.edit('scale')
+        editor.entry.get.return_value = '3'
+        editor.apply()
+        self.assertIsNone(editor.pending)
+        editor.entry.get.return_value = '0.25'
+        editor.apply()
+        self.assertEqual(editor.csv_values()['scale'], '1.00')
+        editor.consume({'tune_ack': editor.request_id, 'tune_slot': 0, 'tune_result': -1})
+        self.assertEqual(editor.csv_values()['scale'], '1.00')
+        editor.edit('scale')
+        editor.apply()
+        editor.consume({'tune_ack': editor.request_id, 'tune_slot': 0,
+                        'tune_result': 1, 'tune_value': 25})
+        self.assertEqual(editor.csv_values()['scale'], '0.25')
+        self.assertEqual(editor.action('scale'), 'Edit')
+        send.assert_called_with(b'')
