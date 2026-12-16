@@ -2,7 +2,7 @@
 """XRP encoder calibration and supervised one-meter experiment.
 
 Run this file on the XRP with the regular drive program stopped.
-CALIBRATION_ONLY keeps motor effort at zero. In drive mode, press
+Set calibration_only to 1 for zero motor effort or 0 to enable trials. In drive mode, press
 Enter with the laptop driver station in focus. Space stops a running trial.
 """
 
@@ -13,7 +13,7 @@ from XRPLib.pid import PID
 from wellington_xrp import WirelessKeyboard
 
 ROBOT_NAME = 'Wellington-XRP-OneMeter'
-CALIBRATION_ONLY = False
+CALIBRATION_ONLY = True
 
 TARGET_CM = 100.0
 LEFT_DISTANCE_SCALE = 1.0
@@ -67,6 +67,12 @@ def drive_efforts(distance_output, steering_output, elapsed_ms, max_effort=MAX_E
     left = max(-max_effort, min(max_effort, base - trim))
     right = max(-max_effort, min(max_effort, base + trim))
     return left, right
+
+
+def publish_calibration(keyboard, calibration_only):
+    # The driver station edits numbers. Use 1 for calibration and 0 for trials.
+    return bool(keyboard.data('calibration_only', int(calibration_only),
+                              tunable=True, minimum=0, maximum=1, decimals=0))
 
 
 def publish_gains(keyboard, mode, distance_kp, distance_kd):
@@ -123,13 +129,30 @@ def run_experiment(mode='pd', calibration_only=CALIBRATION_ONLY,
             right_cm = (right_position - right_start) * RIGHT_DISTANCE_SCALE
             distance_cm = (left_cm + right_cm) / 2
 
-            if connected and not was_connected:
+            # Check the latest setting before any possible launch, even when
+            # Enter arrives between samples. A mode change never starts a trial.
+            calibration_sent = False
+            mode_changed = False
+            if connected and started_at is None and (
+                    not was_connected or last_sample is None or
+                    time.ticks_diff(now, last_sample) >= SAMPLE_INTERVAL_MS or
+                    keyboard.just_pressed(START_KEY)):
+                new_mode = publish_calibration(keyboard, calibration_only)
+                calibration_sent = True
+                last_sample = None
+                if new_mode != calibration_only:
+                    calibration_only = new_mode
+                    mode_changed = True
+                    armed = False
+                    state = CALIBRATING if calibration_only else READY
+
+            if connected and (not was_connected or mode_changed):
                 if state == LINK_LOST:
                     status = STOP_MESSAGES[LINK_LOST] + ' Press Enter when ready.'
                 elif calibration_only:
-                    status = 'Calibration: press R to zero, then roll the XRP by hand.'
+                    status = 'Press R to zero, then roll by hand. Set calibration_only to 0 for trials.'
                 else:
-                    status = 'Press Enter to drive. Press Space to stop.'
+                    status = 'Release Enter, then press Enter to drive. Space stops the trial.'
                 last_sample = None
             was_connected = connected
 
@@ -148,7 +171,7 @@ def run_experiment(mode='pd', calibration_only=CALIBRATION_ONLY,
                 elif time.ticks_diff(now, started_at) >= RUN_TIMEOUT_MS:
                     state = TIMED_OUT
 
-            elif not connected or 'space' in keys:
+            elif mode_changed or not connected or 'space' in keys:
                 armed = False
             elif START_KEY not in keys:
                 armed = True
@@ -208,6 +231,8 @@ def run_experiment(mode='pd', calibration_only=CALIBRATION_ONLY,
                     status = None
                 if last_sample is None or time.ticks_diff(now, last_sample) >= SAMPLE_INTERVAL_MS:
                     last_sample = now
+                    if not calibration_sent:
+                        publish_calibration(keyboard, calibration_only)
                     if not starting:
                         publish_gains(keyboard, mode, distance_kp, distance_kd)
                     # Add the read-only measurements to the same batch in one call.

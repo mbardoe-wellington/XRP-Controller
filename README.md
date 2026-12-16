@@ -38,9 +38,9 @@ Older robot programs importing `wireless_keyboard_backup` or `wireless_keyboard`
 
 ## One-meter experiment
 
-Choose the [bang-bang, P, or PD example](examples/README.md#compare-one-meter-runs) and upload it alongside the shared [`one_meter.py`](examples/one_meter.py). Run the numbered file in Thonny with the regular driving program stopped. Set `CALIBRATION_ONLY = True` before the first run. Press **R** to zero the readings, roll the XRP straight over a measured meter, and check both wheel distances.
+Choose the [bang-bang, P, or PD example](examples/README.md#compare-one-meter-runs) and upload the entire `examples` folder to `/examples` on the XRP. You can also upload the numbered file and [`one_meter.py`](examples/one_meter.py) directly to the XRP root (`/`). Run the numbered file in Thonny with the regular driving program stopped. Connect from the Driver Station. The experiment starts with `calibration_only` set to `1` (motors off). Press **R** to zero the readings, roll the XRP straight over a measured meter, and check both wheel distances.
 
-For a supervised powered trial, set `CALIBRATION_ONLY = False`, restart the experiment, and connect from the laptop using the default dashboard. With the laptop window in focus, **Enter** starts one trial and **Space** cuts effort. The distance controller can reverse after overshooting and the trial ends when the XRP settles near 100 cm or reaches the independent time limit.
+For a supervised powered trial, click **Edit** beside `calibration_only`, apply `0`, and wait for `trial_can_start` to show `1` with Enter released. Set `calibration_only` back to `1` while stopped to calibrate again without restarting. With the laptop window in focus, **Enter** starts one trial and **Space** cuts effort. The distance controller can reverse after overshooting and the trial ends when the XRP settles near 100 cm or reaches the independent time limit.
 
 Plot `target_cm` and `distance_cm` together. Plot `left_effort` and `right_effort` on a second graph to see the steering correction. Between trials, use **Edit** beside a gain in the data table. Check **Save** beside each gain you want in the CSV before recording.
 

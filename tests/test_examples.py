@@ -201,12 +201,34 @@ class ExampleTests(unittest.TestCase):
                 self.assertTrue(all(commands[tick] == (0, 0) for tick in (0, 1100, 1120, 1140)))
                 self.assertTrue(all(abs(left) <= 0.35 and abs(right) <= 0.35
                                     for _, left, right in output))
-                gains = {'straight_kp'}
+                gains = {'calibration_only', 'straight_kp'}
                 if mode != 'bang_bang':
                     gains.add('distance_kp')
                 if mode == 'pd':
                     gains.add('distance_kd')
                 self.assertTrue(all(set(item) == expected | gains for item in samples))
+
+    def test_calibration_switch_requires_fresh_enter_and_locks_during_motion(self):
+        for mode in ('bang_bang', 'p', 'pd'):
+            with self.subTest(mode=mode):
+                samples, output, _ = self.simulate('one_meter.py', [
+                    (0, True, '', 0, 0), (20, True, ('enter',), 0, 0),
+                    (40, True, '', 0, 0), (60, True, ('enter',), 0, 0),
+                    (500, True, ('enter',), 0, 0), (520, True, '', 0, 0),
+                    (540, True, ('enter',), 0, 0), (1060, True, '', 20, 20),
+                    (1080, True, ('space',), 20, 20), (1100, True, '', 20, 20),
+                    (1120, True, ('enter',), 20, 20), (1540, True, '', 25, 25),
+                    (1560, True, ('r',), 25, 25),
+                ], invoke=lambda ns: ns['run_experiment'](mode=mode),
+                    edits={40: {'calibration_only': 0}, 1060: {'calibration_only': 1},
+                           1100: {'calibration_only': 1}})
+                self.assertEqual([t for t, l, r in output if l or r], [1060])
+                self.assertEqual(samples[0]['calibration_only'], 1)
+                driving = [row for row in samples if row['trial_state'] == 2]
+                self.assertEqual([row['calibration_only'] for row in driving], [0, 0])
+                self.assertEqual(samples[-1]['trial_state'], 0)
+                self.assertEqual(samples[-1]['trial_can_start'], 0)
+                self.assertEqual(samples[-1]['distance_cm'], 0)
 
     def test_gain_edits_apply_at_launch_and_are_rejected_while_driving(self):
         samples, output, _ = self.simulate('one_meter.py', [
@@ -238,8 +260,10 @@ class ExampleTests(unittest.TestCase):
             with self.subTest(name=name):
                 calls = []
                 shared = fake_module('one_meter', run_experiment=lambda **kw: calls.append(kw))
-                with patch.dict(sys.modules, {'one_meter': shared}):
+                with patch.object(sys, 'path', ['.frozen', '/lib']), patch.dict(sys.modules, {'one_meter': shared}):
                     runpy.run_path(str(EXAMPLES / name), run_name='__main__')
+                    self.assertIn('/examples', sys.path)
+                    self.assertIn('/', sys.path)
                 self.assertEqual(len(calls), 1)
                 self.assertEqual(calls[0]['mode'], mode)
                 self.assertTrue(calls[0]['calibration_only'])
@@ -248,6 +272,30 @@ class ExampleTests(unittest.TestCase):
                     self.assertGreater(calls[0]['distance_kd'], 0)
                 elif mode == 'p':
                     self.assertEqual(calls[0]['distance_kd'], 0)
+
+    def test_missing_one_meter_gives_upload_help_only_for_the_helper(self):
+        import builtins
+        original_import = builtins.__import__
+
+        def simulate_import(name, *args, **kwargs):
+            if name == 'one_meter':
+                raise ImportError("no module named '%s'" % missing)
+            return original_import(name, *args, **kwargs)
+
+        for path in EXAMPLES.glob('0*_one_meter*.py'):
+            code = compile(path.read_bytes(), str(path), 'exec')
+            for missing in ('one_meter', 'XRPLib.pid'):
+                with self.subTest(file=path.name, missing=missing), patch.object(sys, 'path', ['/']):
+                    with patch('builtins.__import__', simulate_import), self.assertRaises(ImportError) as caught:
+                        exec(code, {'__name__': '__main__'})
+                    message = str(caught.exception)
+                    if missing == 'one_meter':
+                        self.assertIn('upload', message)
+                        self.assertIn('one_meter.py', message)
+                        self.assertIn('/examples/ or /', message)
+                    else:
+                        self.assertEqual(message, "no module named 'XRPLib.pid'")
+                    self.assertEqual(sys.path.count('/'), 1)
 
     def test_encoder_demo_reads_positions_without_driving(self):
         samples, output, _ = self.simulate('05_encoder_telemetry.py', [

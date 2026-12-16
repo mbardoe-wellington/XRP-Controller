@@ -12,6 +12,9 @@ December 15, 2026
 - Edit tunable values directly in the numerical data table. Select **Save**
   beside each reading or gain to include it in the CSV. The separate tuning
   panel and **Include tunable parameters** checkbox have been removed.
+- Examples 06-08 start in calibration mode. Edit `calibration_only` while
+  stopped to switch between hand rolling (`1`) and powered trials (`0`)
+  without restarting. A separate Enter press starts the trial.
 - Tune `straight_kp` in examples 06-08, `distance_kp` in 07-08 and
   `distance_kd` in 08. The XRP rejects changes during motion. Accepted
   changes apply to the next trial. Restarting restores the defaults.
