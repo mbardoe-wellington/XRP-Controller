@@ -12,8 +12,7 @@ class NamedCsvRecorderTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "trial.csv"
             recorder = NamedCsvRecorder(
-                channels=("distance_cm",),
-                parameters=("Distance Kp",),
+                channels=("distance_cm", "Distance Kp"),
             )
 
             # Give the recorder a predictable laptop start time.
@@ -39,10 +38,25 @@ class NamedCsvRecorderTests(unittest.TestCase):
                 rows = list(csv.reader(file))
 
             self.assertEqual(rows, [
-                ["robot_time_ms", "distance_cm", "Parameter: Distance Kp"],
+                ["robot_time_ms", "distance_cm", "Distance Kp"],
                 ["100", "23.5", "0.4000"],
                 ["200", "", "0.3200"],
             ])
+
+    def test_tunable_only_once_and_sample_wins_over_cached_setting(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "scale.csv"
+            recorder = NamedCsvRecorder(("scale",))
+            with patch("laptop.xrp_telemetry.time.monotonic", return_value=0):
+                recorder.start(path)
+            try:
+                recorder.record(1, 100, {"scale": 0, "sin": 1}, {"scale": "1.00", "gain": "2"})
+                recorder.record(2, 200, {"sin": 0}, {"scale": "0.25", "gain": "3"})
+            finally:
+                recorder.close()
+            with path.open(encoding="utf-8", newline="") as stream:
+                self.assertEqual(list(csv.reader(stream)), [
+                    ["robot_time_ms", "scale"], ["100", "0"], ["200", "0.25"]])
 
     def test_recording_filters_old_samples_and_resets_on_next_file(self):
         with TemporaryDirectory() as folder:

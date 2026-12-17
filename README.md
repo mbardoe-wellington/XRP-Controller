@@ -6,14 +6,70 @@ Drive a SparkFun XRP with a laptop keyboard, graph live measurements, tune robot
 
 You’ll need a Bluetooth-enabled laptop with Python 3, Tkinter, and Thonny, plus an XRP with an RP2350 controller, Bluetooth-enabled MicroPython, and XRPLib. The first example generates simulated data and leaves the motors idle.
 
-1. **Prepare the laptop.** Download and extract the project, or clone it. Open a terminal in the folder containing `driver_station.py`. This can be done by on a Mac by control clicking on the folder then choosing open folder in terminal.
-On a Windows machine, you can navigate to the folder and then type `powershell` in the navigation bar. Run `python -m pip install -r requirements.txt`. If your Python command is `python3`, use it throughout these instructions.
-3. **Copy the library to the XRP.** Connect the XRP by USB and select its MicroPython interpreter in Thonny. Stop any running robot program. Using Thonny’s Files pane, upload the [wellington_xrp folder](robot/wellington_xrp) into the robot’s `/lib` directory. Check that `/lib/wellington_xrp/__init__.py` exists on the robot.
-4. **Start the example on the XRP.** Copy [01_numerical_telemetry.py](examples/01_numerical_telemetry.py) to the robot’s root directory alongside any existing `main.py`. Open the uploaded example in Thonny, click **Run**, and leave it running.
-5. **Connect from the laptop.** In the same terminal, run `python driver_station.py`. Click **Scan**, then double-click **Wellington-XRP-Demo** in the list. You can also select its row and click **Connect**.
-6. **Check both directions.** Within a few seconds of connecting, `count` should start increasing about every 0.4 seconds. With the driver station in focus, hold **W** for a second. Watch `key_mask` change to **1**, then return to **0** when you release W. The robot should stay still.
+1. **Prepare the laptop.** Download and extract the project, or clone it. Open a terminal in the folder containing `driver_station.py` and run `python -m pip install -r requirements.txt`. If your Python command is `python3`, use it throughout these instructions.
+2. **Copy the library to the XRP.** Follow [Install the library with Thonny](#install-the-library-with-thonny) below, then return to step 3.
+3. **Start the example on the XRP.** Copy [01_numerical_telemetry.py](examples/01_numerical_telemetry.py) to the robot’s root directory alongside any existing `main.py`. Open the uploaded example in Thonny, click **Run**, and leave it running.
+4. **Connect from the laptop.** In the same terminal, run `python driver_station.py`. Click **Scan**, then double-click **Wellington-XRP-Demo** in the list. You can also select its row and click **Connect**.
+5. **Check both directions.** Within a few seconds of connecting, `count` should start increasing about every 0.4 seconds. With the driver station in focus, hold **W** for a second. Watch `key_mask` change to **1**, then return to **0** when you release W. The robot should stay still.
 
 For your first graph, choose **Graph 1** beside both `sin` and `cos`. Two waves should appear on the same axes.
+
+## Install the library with Thonny
+
+The folder is named `wellington_xrp` with an **underscore**. On your laptop it is inside the extracted project's [robot folder](robot). On the XRP it belongs inside `/lib`. The slash `/` by itself means the top level of the XRP's storage.
+
+### Upload directly to /lib
+
+1. Connect the XRP by USB. In Thonny select the XRP's MicroPython interpreter and stop any running program.
+2. Choose **View > Files**. In the upper pane (**This computer**), open the extracted project and then `robot`. Locate the entire `wellington_xrp` folder.
+3. In the lower pane (the XRP), **double-click `lib` to open it**. Check that the device path shows `/lib`. If the folder is missing, see the Shell instructions below.
+4. Back in the upper pane, right-click **`wellington_xrp`** and choose **Upload to /lib**. If the menu says **Upload to /**, cancel and reopen `lib` in the lower pane. If you already uploaded to `/`, use the next section.
+5. Wait for the transfer to finish, then skip to [Verify the installation](#verify-the-installation).
+
+For an update, open `/lib/wellington_xrp` on the XRP and upload the four files from inside the laptop's `robot/wellington_xrp` folder. Back up any local edits first. Uploading the whole folder into itself creates an extra directory level.
+
+### If you already uploaded to /
+
+Open **View > Shell**. At the XRP's `>>>` prompt, run these lines one at a time. If `lib` already exists, the second line leaves it alone. If Thonny shows `...`, press Enter on a blank line to return to `>>>`.
+
+```python
+import os
+if 'lib' not in os.listdir('/'): os.mkdir('/lib')
+print(os.listdir('/'))
+print(os.listdir('/lib'))
+```
+
+If you only needed to create `lib`, refresh the device pane and resume the direct upload at step 3.
+
+If `wellington_xrp` appears in the **first** list only, move the whole folder with this command. It moves the files already on the XRP, so you do not need to upload them again.
+
+```python
+os.rename('/wellington_xrp', '/lib/wellington_xrp')
+```
+
+If it appears in the **second** list only, it is already in place. If it appears in **both**, skip the move. A copy at the root can hide the one in `/lib`. Back up the root copy to your laptop, rename it to an unused name such as `wellington_xrp_backup` in Thonny, then update the files in `/lib/wellington_xrp` as described above.
+
+### Verify the installation
+
+Refresh the device pane. Check that the four files are directly inside the package folder.
+
+```text
+/lib/wellington_xrp/
+    __init__.py
+    keyboard.py
+    telemetry.py
+    tuning.py
+```
+
+Restart the MicroPython interpreter to clear any previously imported copy. Stop any running program and try this in the XRP Shell.
+
+```python
+import wellington_xrp
+print(wellington_xrp.__file__)
+from wellington_xrp import WirelessKeyboard
+```
+
+The path should point to `/lib/wellington_xrp/__init__.py` and the final line should return to the prompt without an error. Return to [first run](#first-run-with-a-stationary-xrp), step 3. Open `/` in the XRP pane before uploading the example.
 
 ## First-run troubleshooting
 
@@ -34,16 +90,16 @@ Older robot programs importing `wireless_keyboard_backup` or `wireless_keyboard`
 ## Graph, tune, and record
 
 1. For each named measurement, open its **Graph** dropdown and choose **Off**, **Graph 1**, **Graph 2**, or **Graph 3**. Measurements assigned to the same graph share its vertical scale. Use **Time window** to choose 10, 30, or 60 seconds of robot sample time.
-2. If the robot program exposes `TunableParameters`, choose a parameter from the **Tunable parameters** dropdown, enter a value, and click **Apply**. Wait for the robot's confirmation. An experiment can restrict edits to the time between trials. Accepted values last until the robot program restarts.
-3. Check **Save** beside the measurements you want, then click **Record CSV…**. Graph selections are independent of CSV selections. **Include tunable parameters** is checked by default and adds the robot's declared parameters as columns. Missing measurements leave blank cells. Stop the recording before changing its columns.
+2. In **Data channels**, click **Edit** beside a tunable reading, enter a value within the displayed range, and click **Apply** or press **Enter**. Press **Esc** to cancel. Wait for the robot's confirmation. An experiment can restrict edits to the time between trials. Accepted values last until the robot program restarts.
+3. Check **Save** beside the measurements you want, then click **Record CSV…**. Graph selections are independent of CSV selections. Check **Save** on a tunable row to include its value once in the CSV. Robot time is always included. Missing measurements leave blank cells. Stop the recording before changing its columns.
 
 ## One-meter experiment
 
-Choose the [bang-bang, P, or PD example](examples/README.md#compare-one-meter-runs) and upload it alongside the shared [`one_meter.py`](examples/one_meter.py). Run the numbered file in Thonny with the regular driving program stopped. Set `CALIBRATION_ONLY = True` before the first run. Press **R** to zero the readings, roll the XRP straight over a measured meter, and check both wheel distances.
+Choose the [bang-bang, P, or PD example](examples/README.md#compare-one-meter-runs) and upload the entire `examples` folder to `/examples` on the XRP. You can also upload the numbered file and [`one_meter.py`](examples/one_meter.py) directly to the XRP root (`/`). Run the numbered file in Thonny with the regular driving program stopped. Connect from the Driver Station. The experiment starts with `calibration_only` set to `1` (motors off). Press **R** to zero the readings, roll the XRP straight over a measured meter, and check both wheel distances.
 
-For a supervised powered trial, set `CALIBRATION_ONLY = False`, restart the experiment, and connect from the laptop using the default dashboard. With the laptop window in focus, **Enter** starts one trial and **Space** cuts effort. The distance controller can reverse after overshooting and the trial ends when the XRP settles near 100 cm or reaches the independent time limit.
+For a supervised powered trial, click **Edit** beside `calibration_only`, apply `0`, and wait for `trial_can_start` to show `1` with Enter released. Set `calibration_only` back to `1` while stopped to calibrate again without restarting. With the laptop window in focus, **Enter** starts one trial and **Space** cuts effort. The distance controller can reverse after overshooting and the trial ends when the XRP settles near 100 cm or reaches the independent time limit.
 
-Plot `target_cm` and `distance_cm` together. Plot `left_effort` and `right_effort` on a second graph to see the steering correction. The numbered examples set gains in source for repeatable comparisons. Example 01 demonstrates live parameter tuning.
+Plot `target_cm` and `distance_cm` together. Plot `left_effort` and `right_effort` on a second graph to see the steering correction. Between trials, use **Edit** beside a gain in the data table. Check **Save** beside each gain you want in the CSV before recording.
 
 ## BLE and safety
 
