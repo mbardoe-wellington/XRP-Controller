@@ -6,11 +6,12 @@ Drive a SparkFun XRP with a laptop keyboard, graph live measurements, tune robot
 
 You’ll need a Bluetooth-enabled laptop with Python 3, Tkinter, and Thonny, plus an XRP with an RP2350 controller, Bluetooth-enabled MicroPython, and XRPLib. The first example generates simulated data and leaves the motors idle.
 
-1. **Prepare the laptop.** Download and extract the project, or clone it. Open a terminal in the folder containing `driver_station.py` and run `python -m pip install -r requirements.txt`. If your Python command is `python3`, use it throughout these instructions.
-2. **Copy the library to the XRP.** Connect the XRP by USB and select its MicroPython interpreter in Thonny. Stop any running robot program. Using Thonny’s Files pane, upload the [wellington_xrp folder](robot/wellington_xrp) into the robot’s `/lib` directory. Check that `/lib/wellington_xrp/__init__.py` exists on the robot.
-3. **Start the example on the XRP.** Copy [01_numerical_telemetry.py](examples/01_numerical_telemetry.py) to the robot’s root directory alongside any existing `main.py`. Open the uploaded example in Thonny, click **Run**, and leave it running.
-4. **Connect from the laptop.** In the same terminal, run `python driver_station.py`. Click **Scan**, then double-click **Wellington-XRP-Demo** in the list. You can also select its row and click **Connect**.
-5. **Check both directions.** Within a few seconds of connecting, `count` should start increasing about every 0.4 seconds. With the driver station in focus, hold **W** for a second. Watch `key_mask` change to **1**, then return to **0** when you release W. The robot should stay still.
+1. **Prepare the laptop.** Download and extract the project, or clone it. Open a terminal in the folder containing `driver_station.py`. This can be done by on a Mac by control clicking on the folder then choosing open folder in terminal.
+On a Windows machine, you can navigate to the folder and then type `powershell` in the navigation bar. Run `python -m pip install -r requirements.txt`. If your Python command is `python3`, use it throughout these instructions.
+3. **Copy the library to the XRP.** Connect the XRP by USB and select its MicroPython interpreter in Thonny. Stop any running robot program. Using Thonny’s Files pane, upload the [wellington_xrp folder](robot/wellington_xrp) into the robot’s `/lib` directory. Check that `/lib/wellington_xrp/__init__.py` exists on the robot.
+4. **Start the example on the XRP.** Copy [01_numerical_telemetry.py](examples/01_numerical_telemetry.py) to the robot’s root directory alongside any existing `main.py`. Open the uploaded example in Thonny, click **Run**, and leave it running.
+5. **Connect from the laptop.** In the same terminal, run `python driver_station.py`. Click **Scan**, then double-click **Wellington-XRP-Demo** in the list. You can also select its row and click **Connect**.
+6. **Check both directions.** Within a few seconds of connecting, `count` should start increasing about every 0.4 seconds. With the driver station in focus, hold **W** for a second. Watch `key_mask` change to **1**, then return to **0** when you release W. The robot should stay still.
 
 For your first graph, choose **Graph 1** beside both `sin` and `cos`. Two waves should appear on the same axes.
 
