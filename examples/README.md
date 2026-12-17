@@ -5,7 +5,7 @@ Work through the numbered programs in order. The first examples introduce one AP
 ## Installation
 
 1. Install the laptop dependencies from the repository root with `python -m pip install -r requirements.txt`. Use a Python installation that includes Tkinter. Set up Thonny for the XRP's MicroPython interpreter.
-2. In Thonny, copy [robot/wellington_xrp](../robot/wellington_xrp) to `/lib/wellington_xrp` on the XRP, preserving the files inside the folder. These examples import directly from `wellington_xrp`. The board also needs the XRP firmware and XRPLib.
+2. Follow [Install the library with Thonny](../README.md#install-the-library-with-thonny) to upload `robot/wellington_xrp` to `/lib` and verify the import. If you already uploaded it to `/`, the guide shows how to move it in the XRP Shell. The board also needs the XRP firmware and XRPLib.
 3. In Thonny, open **View > Files**. With the XRP root (`/`) open in the device pane, right-click the local `examples` folder and upload it. For examples 06-08, check that [one_meter.py](one_meter.py) appears at `/examples/one_meter.py`. If you upload individual files instead, put the numbered example and `one_meter.py` at the XRP root. Stop the current robot program before running the numbered example in Thonny. Keep the normal `main.py` for regular driving.
 4. On the laptop, run `python driver_station.py` from the repository root. Click **Scan**, select the robot, and click **Connect**. Click the driver station before pressing keys. For classroom use, give each robot a distinct `Wellington-XRP-` name within the 26 UTF-8 byte limit.
 

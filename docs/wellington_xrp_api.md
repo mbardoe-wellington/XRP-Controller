@@ -4,7 +4,7 @@
 
 ## Install and import
 
-Use Thonny to copy the [wellington_xrp folder](../robot/wellington_xrp) into `/lib` on the XRP. Check that `/lib/wellington_xrp/__init__.py` exists. Keep `main.py` and experiment programs at the robot filesystem root. Run only one robot program that uses Bluetooth at a time.
+Follow [Install the library with Thonny](../README.md#install-the-library-with-thonny) to upload the package or move an existing copy from `/` into `/lib`. Verify that `/lib/wellington_xrp/__init__.py` imports successfully. Run only one robot program that uses Bluetooth at a time.
 
 ```python
 from wellington_xrp import WirelessKeyboard

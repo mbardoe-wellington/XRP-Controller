@@ -7,12 +7,69 @@ Drive a SparkFun XRP with a laptop keyboard, graph live measurements, tune robot
 You’ll need a Bluetooth-enabled laptop with Python 3, Tkinter, and Thonny, plus an XRP with an RP2350 controller, Bluetooth-enabled MicroPython, and XRPLib. The first example generates simulated data and leaves the motors idle.
 
 1. **Prepare the laptop.** Download and extract the project, or clone it. Open a terminal in the folder containing `driver_station.py` and run `python -m pip install -r requirements.txt`. If your Python command is `python3`, use it throughout these instructions.
-2. **Copy the library to the XRP.** Connect the XRP by USB and select its MicroPython interpreter in Thonny. Stop any running robot program. Using Thonny’s Files pane, upload the [wellington_xrp folder](robot/wellington_xrp) into the robot’s `/lib` directory. Check that `/lib/wellington_xrp/__init__.py` exists on the robot.
+2. **Copy the library to the XRP.** Follow [Install the library with Thonny](#install-the-library-with-thonny) below, then return to step 3.
 3. **Start the example on the XRP.** Copy [01_numerical_telemetry.py](examples/01_numerical_telemetry.py) to the robot’s root directory alongside any existing `main.py`. Open the uploaded example in Thonny, click **Run**, and leave it running.
 4. **Connect from the laptop.** In the same terminal, run `python driver_station.py`. Click **Scan**, then double-click **Wellington-XRP-Demo** in the list. You can also select its row and click **Connect**.
 5. **Check both directions.** Within a few seconds of connecting, `count` should start increasing about every 0.4 seconds. With the driver station in focus, hold **W** for a second. Watch `key_mask` change to **1**, then return to **0** when you release W. The robot should stay still.
 
 For your first graph, choose **Graph 1** beside both `sin` and `cos`. Two waves should appear on the same axes.
+
+## Install the library with Thonny
+
+The folder is named `wellington_xrp` with an **underscore**. On your laptop it is inside the extracted project's [robot folder](robot). On the XRP it belongs inside `/lib`. The slash `/` by itself means the top level of the XRP's storage.
+
+### Upload directly to /lib
+
+1. Connect the XRP by USB. In Thonny select the XRP's MicroPython interpreter and stop any running program.
+2. Choose **View > Files**. In the upper pane (**This computer**), open the extracted project and then `robot`. Locate the entire `wellington_xrp` folder.
+3. In the lower pane (the XRP), **double-click `lib` to open it**. Check that the device path shows `/lib`. If the folder is missing, see the Shell instructions below.
+4. Back in the upper pane, right-click **`wellington_xrp`** and choose **Upload to /lib**. If the menu says **Upload to /**, cancel and reopen `lib` in the lower pane. If you already uploaded to `/`, use the next section.
+5. Wait for the transfer to finish, then skip to [Verify the installation](#verify-the-installation).
+
+For an update, open `/lib/wellington_xrp` on the XRP and upload the four files from inside the laptop's `robot/wellington_xrp` folder. Back up any local edits first. Uploading the whole folder into itself creates an extra directory level.
+
+### If you already uploaded to /
+
+Open **View > Shell**. At the XRP's `>>>` prompt, run these lines one at a time. If `lib` already exists, the second line leaves it alone. If Thonny shows `...`, press Enter on a blank line to return to `>>>`.
+
+```python
+import os
+if 'lib' not in os.listdir('/'): os.mkdir('/lib')
+print(os.listdir('/'))
+print(os.listdir('/lib'))
+```
+
+If you only needed to create `lib`, refresh the device pane and resume the direct upload at step 3.
+
+If `wellington_xrp` appears in the **first** list only, move the whole folder with this command. It moves the files already on the XRP, so you do not need to upload them again.
+
+```python
+os.rename('/wellington_xrp', '/lib/wellington_xrp')
+```
+
+If it appears in the **second** list only, it is already in place. If it appears in **both**, skip the move. A copy at the root can hide the one in `/lib`. Back up the root copy to your laptop, rename it to an unused name such as `wellington_xrp_backup` in Thonny, then update the files in `/lib/wellington_xrp` as described above.
+
+### Verify the installation
+
+Refresh the device pane. Check that the four files are directly inside the package folder.
+
+```text
+/lib/wellington_xrp/
+    __init__.py
+    keyboard.py
+    telemetry.py
+    tuning.py
+```
+
+Restart the MicroPython interpreter to clear any previously imported copy. Stop any running program and try this in the XRP Shell.
+
+```python
+import wellington_xrp
+print(wellington_xrp.__file__)
+from wellington_xrp import WirelessKeyboard
+```
+
+The path should point to `/lib/wellington_xrp/__init__.py` and the final line should return to the prompt without an error. Return to [first run](#first-run-with-a-stationary-xrp), step 3. Open `/` in the XRP pane before uploading the example.
 
 ## First-run troubleshooting
 
