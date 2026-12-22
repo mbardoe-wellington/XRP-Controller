@@ -6,6 +6,7 @@ from tkinter import filedialog
 from tkinter.scrolledtext import ScrolledText
 
 import xrp_environment as environment
+from xrp_programming import ProgrammingTools
 from xrp_ble import BluetoothWorker, ble_loop, scan_robots
 from xrp_channels import ChannelTable
 from xrp_tuning import InlineTuning
@@ -22,6 +23,7 @@ class Controller:
         self.tk_versions = tk_versions
         self.diagnostics = None
         menu = tk.Menu(root)
+        self.tools = ProgrammingTools(root, menu, self.focus_lost)
         help_menu = tk.Menu(menu, tearoff=False, name='help')
         help_menu.add_command(label='System Diagnostics', command=self.show_diagnostics)
         menu.add_cascade(label='Help', menu=help_menu)
@@ -51,6 +53,9 @@ class Controller:
         tk.Label(header, text='Wellington XRP Controller',
                  font=('Arial', 17, 'bold')).pack(side='left')
         tk.Label(header, text=f'v{self.app_version}', font='TkSmallCaptionFont').pack(side='right')
+
+        tk.Button(header, text='Open Thonny', takefocus=False,
+                  command=lambda: self.tools.run(self.tools.open_thonny)).pack(side='right', padx=10)
 
         columns = tk.Frame(self.root)
         columns.pack(fill='both', expand=True, padx=16, pady=(0, 16))
@@ -99,8 +104,9 @@ class Controller:
         else:
             self.build_telemetry_panel(data_panel)
 
-        self.root.bind_all('<KeyPress>', self.key_down)
-        self.root.bind_all('<KeyRelease>', self.key_up)
+        # Bind only the dashboard. Editing in other windows must never drive the XRP.
+        self.root.bind('<KeyPress>', self.key_down)
+        self.root.bind('<KeyRelease>', self.key_up)
         self.root.bind('<FocusOut>', self.focus_lost)
         self.root.protocol('WM_DELETE_WINDOW', self.close)
         self.root.after(50, self.refresh)
@@ -136,8 +142,6 @@ class Controller:
         self.diagnostics = environment.show_diagnostics(self.root, text)
 
     def key_down(self, event):
-        if self.diagnostics is not None and event.widget.winfo_toplevel() == self.diagnostics:
-            return
         if not self.accept_keys:
             return
         k = self.normalize(event.keysym)
@@ -152,8 +156,6 @@ class Controller:
             self.pressed.add(k)
 
     def key_up(self, event):
-        if self.diagnostics is not None and event.widget.winfo_toplevel() == self.diagnostics:
-            return
         if not self.accept_keys:
             return
         k = self.normalize(event.keysym)

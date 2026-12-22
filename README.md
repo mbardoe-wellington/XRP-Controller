@@ -67,6 +67,54 @@ If the window never opens, share the terminal error instead.
   shows `x86_64`, reopen Terminal without Rosetta and recreate the environment
   with native Python.
 
+## Edit a student program
+
+The driver station runs in **CPython on your laptop**. Thonny edits local
+files and transfers them to **MicroPython on the XRP**. You can use the
+driver station without installing Thonny.
+
+1. Download [Thonny](https://thonny.org/) for Windows or macOS. Run the
+   Windows installer or install the Mac app in Applications. Open it once
+   to finish setup. You do not need to install it in the project environment.
+2. Start `python driver_station.py`. Use **Open Thonny** for the editor or
+   **Tools → Browse Examples** to choose a program. **View Source** gives
+   a read-only preview. Start with 01 Numerical Telemetry.
+3. Choose **Open in Thonny** and name a personal copy, such as
+   `my_signals.py`. **Create Student Copy** also lets you save without
+   opening. Existing files are never overwritten by the driver station.
+   **Open Examples Folder** shows the originals. Leave those unchanged.
+4. Edit and save locally in Thonny. Opening a file does not run or upload
+   it. Connect the XRP by USB, select its MicroPython interpreter and
+   [install the library](#install-the-library-with-thonny) once. Stop the
+   running robot program. In **View → Files**, open the device root
+   (`/`), then right-click the local copy and choose **Upload to /**.
+   Check the destination before replacing a robot file. For examples
+   06–08 upload the accompanying `one_meter.py` too.
+5. Open the uploaded program in Thonny and choose **Run** when ready.
+   Return to the driver station, **Scan**, **Connect**, then click the
+   dashboard before using the keyboard. Follow the [example guide](examples/README.md)
+   for the controls and precautions specific to your program.
+
+**Stop a powered trial before switching windows.** For the one-meter
+examples press Space with the dashboard focused and confirm the robot has
+stopped. Leaving the dashboard clears keyboard commands. An autonomous
+trial can continue even with no keys pressed.
+
+### Find your programs or fix a launch problem
+
+- Copies default to `Documents/XRP Programs` under your home directory.
+  Use **Tools → Open Student Programs Folder** or **Open Student Program
+  in Thonny** to return to a saved file. **Choose Student Programs Folder**
+  changes the destination for future copies. It does not move existing files.
+- The driver station checks your saved choice, standard installation
+  folders and PATH. If it cannot find Thonny, use **Tools → Configure
+  Thonny Location** and select `thonny.exe` or `Thonny.app`. For a
+  moved or broken installation, try starting Thonny directly first.
+  Thonny's single-instance preference controls reuse of an existing window.
+- Preferences live in `~/.wellington-xrp/settings.json` in your laptop
+  account. If a folder is missing or read-only, select a writable folder.
+  For missing examples, extract the whole project, including `examples/`.
+
 ## Install the library with Thonny
 
 The folder is named `wellington_xrp` with an **underscore**. On your laptop it is inside the extracted project's [robot folder](robot). On the XRP it belongs inside `/lib`. The slash `/` by itself means the top level of the XRP's storage.

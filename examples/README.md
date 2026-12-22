@@ -2,6 +2,23 @@
 
 Work through the numbered programs in order. The first examples introduce one API at a time. The last three use the same measured-distance trial so you can compare controller behavior.
 
+## Make a personal copy
+
+In the driver station, use **Tools → Browse Examples**. Select a program,
+preview it with **View Source**, then **Open in Thonny** to name and edit a
+copy. See [Edit a student program](../README.md#edit-a-student-program) for
+the individual upload steps. The whole-folder upload below is optional.
+
+For 06–08, the driver station copies `one_meter.py` alongside your launcher.
+An identical helper is reused. If you edited the helper, choose another
+student folder to keep both versions. Upload both files to the same XRP
+location (`/` or `/examples`). Avoid stale copies in the other location.
+Run your named launcher, not the helper.
+
+For contributors, the browser reads the first line of each Python module
+docstring as its description. An optional `Category: Sensors` line in the
+docstring provides a category. New examples appear when the browser reopens.
+
 ## Installation
 
 1. Install the laptop dependencies from the repository root with `python -m pip install -r requirements.txt`. Use a Python installation that includes Tkinter. Set up Thonny for the XRP's MicroPython interpreter.
