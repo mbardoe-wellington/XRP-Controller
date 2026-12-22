@@ -23,14 +23,35 @@
 - Opening diagnostics clears held driving keys. Keystrokes in the dialog
   do not send driving commands.
 
+## Thonny integration
+
+- Select **Open Thonny** to launch the editor on Windows or macOS. If the
+  driver station cannot find it, use **Tools → Configure Thonny Location**.
+  Thonny is optional.
+- In **Tools → Browse Examples**, preview the source or choose **Open in
+  Thonny** to name and edit a personal copy. **Create Student Copy** lets
+  you save without opening the editor. The driver station leaves originals
+  untouched and never overwrites an existing student program.
+- For examples 06–08, the driver station copies or reuses an identical
+  `one_meter.py` alongside your program. Upload both files to the XRP.
+  Opening a file in Thonny does not upload or run it.
+- Use **Tools → Open Student Program in Thonny** to resume work. The
+  driver station remembers your chosen programs folder and Thonny location.
+  See [Edit a student program](README.md#edit-a-student-program).
+- Opening Thonny clears held driving keys. **Stop an autonomous trial
+  before switching windows.** Clearing keys may leave the trial running.
+
 These changes are laptop-only. No update to the XRP library is needed.
 
 ## Verification
 
-- All 43 automated tests passed on Windows with Python 3.10 and 3.13.
+- All 55 automated tests passed on Windows with Python 3.10 and 3.13.
   Startup checks opened the standard dashboard on 3.10, the legacy
   dashboard on 3.13, and System Diagnostics in both.
-- Python 3.12, macOS, and physical XRP testing remain pending.
+- Windows checks covered the example browser and keyboard focus in both
+  dashboards. Tests simulated Thonny launches.
+- Launching the installed editor, Python 3.12, macOS, and physical XRP
+  testing remain pending.
 
 ---
 
