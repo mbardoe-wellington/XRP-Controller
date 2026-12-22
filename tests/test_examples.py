@@ -260,7 +260,7 @@ class ExampleTests(unittest.TestCase):
             with self.subTest(name=name):
                 calls = []
                 shared = fake_module('one_meter', run_experiment=lambda **kw: calls.append(kw))
-                with patch.object(sys, 'path', ['.frozen', '/lib']), patch.dict(sys.modules, {'one_meter': shared}):
+                with patch.object(sys, 'path', ['.frozen', '/lib', *sys.path]), patch.dict(sys.modules, {'one_meter': shared}):
                     runpy.run_path(str(EXAMPLES / name), run_name='__main__')
                     self.assertIn('/examples', sys.path)
                     self.assertIn('/', sys.path)

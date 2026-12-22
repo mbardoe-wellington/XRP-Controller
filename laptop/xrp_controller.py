@@ -1,24 +1,31 @@
 """Mac/Windows XRP controller. Requires Bleak and Tkinter."""
-import argparse
 import queue
 import threading
 import tkinter as tk
 from tkinter import filedialog
 from tkinter.scrolledtext import ScrolledText
 
+import xrp_environment as environment
 from xrp_ble import BluetoothWorker, ble_loop, scan_robots
 from xrp_channels import ChannelTable
 from xrp_tuning import InlineTuning
 from xrp_plot import LiveTelemetryPlot
 from xrp_telemetry import CsvRecorder, NamedCsvRecorder
 
-APP_VERSION = '0.1.3'
 CONSOLE_MAX_LINES = 1000
 
 
 class Controller:
-    def __init__(self, communication_demo=True):
-        self.root = tk.Tk()
+    def __init__(self, root, *, app_version, tk_versions, communication_demo=True):
+        self.app_version = app_version
+        self.root = root
+        self.tk_versions = tk_versions
+        self.diagnostics = None
+        menu = tk.Menu(root)
+        help_menu = tk.Menu(menu, tearoff=False, name='help')
+        help_menu.add_command(label='System Diagnostics', command=self.show_diagnostics)
+        menu.add_cascade(label='Help', menu=help_menu)
+        root.configure(menu=menu)
         self.root.title('Wellington XRP Controller')
         self.root.geometry('980x550')
         self.root.minsize(760, 490)
@@ -43,7 +50,7 @@ class Controller:
         header.pack(fill='x', padx=16, pady=(12, 8))
         tk.Label(header, text='Wellington XRP Controller',
                  font=('Arial', 17, 'bold')).pack(side='left')
-        tk.Label(header, text=f'v{APP_VERSION}', font='TkSmallCaptionFont').pack(side='right')
+        tk.Label(header, text=f'v{self.app_version}', font='TkSmallCaptionFont').pack(side='right')
 
         columns = tk.Frame(self.root)
         columns.pack(fill='both', expand=True, padx=16, pady=(0, 16))
@@ -119,7 +126,18 @@ class Controller:
         k = aliases.get(k, k)
         return k if len(k) <= 16 and k.isascii() and k.replace('_', '').isalnum() else None
 
+    def show_diagnostics(self):
+        self.focus_lost()
+        if self.diagnostics is not None and self.diagnostics.winfo_exists():
+            self.diagnostics.lift()
+            self.diagnostics.focus_set()
+            return
+        text = environment.report(self.app_version, self.tk_versions)
+        self.diagnostics = environment.show_diagnostics(self.root, text)
+
     def key_down(self, event):
+        if self.diagnostics is not None and event.widget.winfo_toplevel() == self.diagnostics:
+            return
         if not self.accept_keys:
             return
         k = self.normalize(event.keysym)
@@ -134,6 +152,8 @@ class Controller:
             self.pressed.add(k)
 
     def key_up(self, event):
+        if self.diagnostics is not None and event.widget.winfo_toplevel() == self.diagnostics:
+            return
         if not self.accept_keys:
             return
         k = self.normalize(event.keysym)
@@ -376,14 +396,3 @@ class Controller:
         else:
             self.bluetooth.close()
             self.root.destroy()
-
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='Wellington XRP Controller')
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument('--legacy', dest='communication_demo', action='store_false',
-                       help='use the original fixed-format telemetry dashboard')
-    modes.add_argument('--communication-demo', dest='communication_demo', action='store_true',
-                       help=argparse.SUPPRESS)
-    parser.set_defaults(communication_demo=True)
-    args = parser.parse_args()
-    Controller(communication_demo=args.communication_demo).root.mainloop()

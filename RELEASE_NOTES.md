@@ -1,3 +1,39 @@
+# Wellington XRP Driver Station (Unreleased)
+
+## Laptop setup and startup
+
+- We recommend Python 3.12 in a project virtual environment. See
+  [Laptop setup](README.md#laptop-setup) for Windows and macOS instructions,
+  including how to check for native ARM64 Python on Apple Silicon.
+  Bleak remains the only direct dependency in `requirements.txt`.
+- Launch with `python driver_station.py` or add `--legacy` for the
+  fixed-format dashboard. The launcher now checks Python, opens the
+  Tkinter window, and verifies that Bleak loads before starting the
+  controller. No separate check script is needed.
+- Both Tcl and Tk must be version 8.6 or newer. If either is too old,
+  Tkinter cannot open a window, or Bleak fails to load, the terminal
+  shows the problem and how to fix it.
+
+## System Diagnostics
+
+- Open **Help → System Diagnostics** to review the driver station version,
+  Python interpreter, virtual environment, operating system, processor
+  architecture, and Tcl, Tk, and Bleak versions. Select **Copy Diagnostics**
+  to share the report with your teacher. No XRP connection is needed.
+- Opening diagnostics clears held driving keys. Keystrokes in the dialog
+  do not send driving commands.
+
+These changes are laptop-only. No update to the XRP library is needed.
+
+## Verification
+
+- All 43 automated tests passed on Windows with Python 3.10 and 3.13.
+  Startup checks opened the standard dashboard on 3.10, the legacy
+  dashboard on 3.13, and System Diagnostics in both.
+- Python 3.12, macOS, and physical XRP testing remain pending.
+
+---
+
 # Wellington XRP Driver Station v0.1.3
 
 December 15, 2026

@@ -6,13 +6,66 @@ Drive a SparkFun XRP with a laptop keyboard, graph live measurements, tune robot
 
 You’ll need a Bluetooth-enabled laptop with Python 3, Tkinter, and Thonny, plus an XRP with an RP2350 controller, Bluetooth-enabled MicroPython, and XRPLib. The first example generates simulated data and leaves the motors idle.
 
-1. **Prepare the laptop.** Download and extract the project, or clone it. Open a terminal in the folder containing `driver_station.py` and run `python -m pip install -r requirements.txt`. If your Python command is `python3`, use it throughout these instructions.
+1. **Prepare the laptop.** Download and extract the project, or clone it. Follow [Laptop setup](#laptop-setup) once. Close the test launch and keep the terminal open.
 2. **Copy the library to the XRP.** Follow [Install the library with Thonny](#install-the-library-with-thonny) below, then return to step 3.
 3. **Start the example on the XRP.** Copy [01_numerical_telemetry.py](examples/01_numerical_telemetry.py) to the robot’s root directory alongside any existing `main.py`. Open the uploaded example in Thonny, click **Run**, and leave it running.
 4. **Connect from the laptop.** In the same terminal, run `python driver_station.py`. Click **Scan**, then double-click **Wellington-XRP-Demo** in the list. You can also select its row and click **Connect**.
 5. **Check both directions.** Within a few seconds of connecting, `count` should start increasing about every 0.4 seconds. With the driver station in focus, hold **W** for a second. Watch `key_mask` change to **1**, then return to **0** when you release W. The robot should stay still.
 
 For your first graph, choose **Graph 1** beside both `sin` and `cos`. Two waves should appear on the same axes.
+
+## Laptop setup
+
+Use **Python 3.12** with Tkinter and **both Tcl and Tk 8.6 or newer**.
+The laptop code uses Python 3.8+ (including `importlib.metadata`). Older Python
+releases may need older Bleak versions and compatible platform wheels. Prefer
+3.12 for a new installation. These commands are for your laptop terminal only.
+The XRP runs MicroPython and uses the separate Thonny steps below.
+
+Download the [Python 3.12 installer](https://www.python.org/downloads/release/python-31210/)
+for your system if needed. On Windows include the launcher and Tcl/Tk.
+On macOS use the universal2 installer. Open the folder containing
+`driver_station.py` in your terminal and create a project environment.
+
+### Windows PowerShell
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python driver_station.py
+```
+
+If PowerShell blocks activation, skip that line and use
+`.\.venv\Scripts\python.exe` in place of `python` in the last two commands.
+
+### macOS Terminal
+
+```sh
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python driver_station.py
+```
+
+For later sessions, repeat activation and launch. No robot is needed to open
+**Help → System Diagnostics**. Check the Python and Tcl/Tk versions there.
+Use **Copy Diagnostics** to share the report with your teacher after reviewing it.
+If the window never opens, share the terminal error instead.
+
+- **Wrong interpreter or missing Bleak?** Run `python --version` and
+  `python -m pip show bleak`. Compare the package location with the environment
+  in diagnostics. Activate the project environment, repeat the install command
+  and select that same interpreter in your IDE.
+- **Missing Tkinter or old Tcl/Tk?** Try `python -m tkinter` from a graphical
+  desktop. If it fails or shows a version below 8.6, install Python with Tk
+  support and create a fresh virtual environment using that interpreter.
+  Installing Tkinter with pip will not fix the Python installation.
+- **Mac architecture?** Check About This Mac for the chip. Run
+  `python -c "import platform, sys; print(sys.executable, platform.machine())"`.
+  Expect `arm64` on Apple Silicon and `x86_64` on Intel. If Apple Silicon
+  shows `x86_64`, reopen Terminal without Rosetta and recreate the environment
+  with native Python.
 
 ## Install the library with Thonny
 
