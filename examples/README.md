@@ -1,6 +1,6 @@
 # XRP examples
 
-Work through the numbered programs in order. The first examples introduce one API at a time. The last three use the same measured-distance trial so you can compare controller behavior.
+Work through the numbered programs in order. The first examples introduce one API at a time. Examples 06–08 compare controllers over the same distance. Example 09 measures each wheel's response to constant effort.
 
 ## Make a personal copy
 
@@ -40,6 +40,7 @@ Use the [Wellington XRP API guide](../docs/wellington_xrp_api.md) for the keyboa
 | [06 One meter: bang-bang](06_one_meter_bang_bang.py) | Compare a fixed signed drive effort with the changing effort of the next two examples. | Wellington library, XRPLib drivetrain and PID, [one_meter.py](one_meter.py) |
 | [07 One meter: P](07_one_meter_p.py) | Compare remaining distance and drive effort. The distance controller uses proportional gain, with integral and derivative gains at zero. | Same as 06 |
 | [08 One meter: PD](08_one_meter_pd.py) | Repeat the P trial with a derivative gain. Compare overshoot and settling on the same floor. | Same as 06 |
+| [09 Motor characterization](09_motor_characterization.py) | Record one signed effort step, then estimate kS, kV and kA separately for each wheel. Read the [floor test and analysis guide](../docs/motor_characterization.md) first. | Wellington library, XRPLib drivetrain and wheel encoders |
 
 ## Compare one-meter runs
 
@@ -69,6 +70,14 @@ With the XRP stopped, click **Edit** in the data table, apply one change, and wa
 | `distance_kd` responds to how fast the error changes | 08 | 0.005 | 0–0.1 |
 
 Example 06 uses fixed distance effort. For a first comparison in 08, set `distance_kd` to zero, run a trial, then restore 0.005 and compare overshoot. Keep the other gains and starting position the same.
+
+## Characterize the drivetrain
+
+Start with the [synthetic practice data](../docs/motor_characterization.md#try-the-analysis-before-driving).
+For physical tests, use a clear floor lane and the [setup and stop checks](../docs/motor_characterization.md#set-up-on-the-floor).
+Hold **G** and tap **Enter** for one trial. Keep G held through the coast
+phase. Release **G** or press **Space** to abort. Wait for the console
+summary before ending CSV recording. Keep the analysis script on the laptop.
 
 ## Test and deployment status
 
